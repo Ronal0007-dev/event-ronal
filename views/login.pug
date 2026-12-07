@@ -15,11 +15,13 @@ block content
         img(src='/img/showcase/anniversary.jpg' alt='Sample anniversary invitation card' width='600' height='833')
       .auth-panel
         h2= adminMode ? 'Administrator sign in' : 'Sign in'
-        p.sub= adminMode ? 'Use your administrator account credentials.' : 'Use the email you registered with.'
+        p.sub= adminMode ? 'Use your administrator account credentials.' : googleAuthEnabled ? 'Use email and password or continue with Google.' : 'Use the email you registered with.'
         if success
           .alert.alert-success(role='status')= success
         if error
           .alert.alert-danger(role='alert')= error
+        if googleError
+          .alert.alert-danger(role='alert')= googleError
         form(method='post' action=adminMode ? '/admin/login' : '/login' novalidate)
           .mb-4
             label.form-label(for='email')= adminMode ? 'Administrator email' : 'Email'
@@ -31,9 +33,21 @@ block content
               button.password-toggle(type='button' aria-label='Show password' aria-pressed='false' data-password-toggle)
                 i.bi.bi-eye(aria-hidden='true')
           button.btn.btn-primary.btn-lg.w-100(type='submit')= adminMode ? 'Sign in to admin' : 'Sign in'
+        if !adminMode
+          .auth-divider: span or
+          if googleAuthEnabled
+            a.btn.btn-outline-secondary.btn-lg.w-100.google-auth-button(href='/auth/google')
+              span.google-g(aria-hidden='true') G
+              | Continue with Google
+          else
+            button.btn.btn-outline-secondary.btn-lg.w-100.google-auth-button(type='button' title='Google sign-in')
+              span.google-g(aria-hidden='true') G
+              | Continue with Google
+            p.form-text Google sign-in is not configured yet.
         if adminMode
           p.mt-4.mb-0.muted
             a(href='/') Back to DigiFy
+          p.mt-2.mb-0: a(href='/admin/forgot-password') Forgot your administrator password?
         else
           p.mt-4.mb-0.muted
             | No account yet? 

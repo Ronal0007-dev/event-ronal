@@ -1,0 +1,34 @@
+mixin typographyControls(prefix, settings)
+  - const textRoles = [{ key: 'title', label: 'Occasion title', min: 12, max: 36 }, { key: 'eventName', label: 'Main names / event name', min: 20, max: 72 }, { key: 'details', label: 'Supporting details', min: 12, max: 24 }]
+  .typography-controls
+    .typography-controls-heading
+      span.section-kicker Typography studio
+      p.small.text-muted.mb-0 Choose a typeface, size, and text treatment for each level. Long text will scale down only as needed to fit.
+    each role in textRoles
+      - const setting = settings[role.key]
+      .typography-control-card
+        h4= role.label
+        .row.g-2
+          .col-sm-6
+            label.form-label(for=`${prefix}-${role.key}-font`) Font style
+            select.form-select(id=`${prefix}-${role.key}-font` name=`${role.key}Font` data-typography-control)
+              option(value='editorial' selected=setting.font === 'editorial') Editorial serif
+              option(value='modern' selected=setting.font === 'modern') Clean modern
+              option(value='classic' selected=setting.font === 'classic') Classic serif
+              option(value='script' selected=setting.font === 'script') Handwritten script
+          .col-sm-6
+            label.form-label(for=`${prefix}-${role.key}-size`) Size #[span.typography-size-value= `${setting.size}px`]
+            input.form-range(id=`${prefix}-${role.key}-size` type='range' name=`${role.key}Size` min=role.min max=role.max step='1' value=setting.size data-typography-control)
+          .col-sm-6
+            label.form-label(for=`${prefix}-${role.key}-format`) Letter format
+            select.form-select(id=`${prefix}-${role.key}-format` name=`${role.key}Format` data-typography-control)
+              option(value='as-entered' selected=setting.format === 'as-entered') As entered
+              option(value='title-case' selected=setting.format === 'title-case') Title Case
+              option(value='uppercase' selected=setting.format === 'uppercase') UPPERCASE
+          .col-sm-6
+            label.form-label(for=`${prefix}-${role.key}-weight`) Emphasis
+            select.form-select(id=`${prefix}-${role.key}-weight` name=`${role.key}Weight` data-typography-control)
+              option(value='regular' selected=setting.weight === 'regular') Regular
+              option(value='bold' selected=setting.weight === 'bold') Bold
+              option(value='italic' selected=setting.weight === 'italic') Italic
+              option(value='bold-italic' selected=setting.weight === 'bold-italic') Bold italic

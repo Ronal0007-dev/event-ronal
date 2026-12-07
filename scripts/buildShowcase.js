@@ -4,6 +4,7 @@
  * Output: public/img/showcase/<category>.jpg   (re-run after changing designs:  npm run showcase)
  */
 process.env.APP_URL = 'https://yourdomain.com';
+process.env.CARD_STORAGE_PROVIDER = 'local';
 const path = require('path');
 const fs = require('fs/promises');
 const sharp = require('sharp');
@@ -14,23 +15,23 @@ const OUT = path.join(__dirname, '..', 'public', 'img', 'showcase');
 const when = (iso) => new Date(`${iso}+03:00`);
 
 const SAMPLES = {
-  birthday: { design: 'birthday-confetti', color: '#e4572e', event: "Asha's 30th Birthday", guest: 'Baraka Mwita', venue: 'Slipway, Msasani, Dar es Salaam', date: '2026-12-19T18:00' },
-  wedding: { design: 'wedding-arch', color: '#b4455f', event: "Juma & Neema's Wedding", guest: 'Mama Zawadi', venue: 'Mlimani City Hall, Dar es Salaam', date: '2026-12-12T16:00', type: 'Double' },
-  anniversary: { design: 'anniversary-deco', color: '#c9a227', event: 'Mushi Family 25th Anniversary', guest: 'Mzee Peter Mushi', venue: 'Kilimanjaro Hotel, Arusha', date: '2026-12-27T19:00', type: 'Double' },
-  engagement: { design: 'engagement-rings', color: '#c46a3a', event: 'Amani & Rehema Engagement', guest: 'Dada Joyce', venue: 'Njiro Gardens, Arusha', date: '2026-11-28T15:00' },
-  'baby-shower': { design: 'baby-shower-bunting', color: '#4f9a89', event: "Baby Tumaini's Shower", guest: 'Shangazi Rose', venue: 'Mikocheni B, Dar es Salaam', date: '2026-12-05T14:00' },
-  'bridal-shower': { design: 'bridal-shower-scallop', color: '#d4688a', event: "Neema's Kitchen Party", guest: 'Mama Asha', venue: 'Sea Cliff Courtyard, Dar es Salaam', date: '2026-11-29T15:30' },
-  'retirement-farewell': { design: 'retirement-farewell-sunset', color: '#d9801f', event: "Mzee Salim's Retirement", guest: 'Mwalimu Hamisi', venue: 'Dodoma Secondary School Hall', date: '2026-12-10T11:00' },
-  graduation: { design: 'graduation-cap', color: '#1f6f50', event: 'Mahafali — Class of 2026', guest: 'Grace Mollel', venue: 'UDOM Main Campus, Dodoma', date: '2026-12-18T10:00' },
-  'send-off': { design: 'send-off-plane', color: '#178c8c', event: "Grace's Send-off", guest: 'Kaka Emmanuel', venue: 'Mwanza Gymkhana Club', date: '2026-12-13T17:00' },
-  confirmation: { design: 'confirmation-evening', color: '#c9a227', event: 'Kipaimara ya Daudi', guest: 'Familia ya Kimaro', venue: 'Parokia ya Mt. Joseph, Moshi', date: '2026-12-06T09:30', type: 'Double' },
+  birthday: { design: 'birthday-03-garden-soiree', color: '#e4572e', event: "Asha's 30th Birthday", guest: 'Baraka Mwita', venue: 'Slipway', venueAddress: 'Msasani, Dar es Salaam', date: '2026-12-19T18:00' },
+  wedding: { design: 'wedding-01-floral-ivory', color: '#b4455f', event: "Juma & Neema's Wedding", guest: 'Mama Zawadi', venue: 'Mlimani City Hall', venueAddress: 'Dar es Salaam', date: '2026-12-12T16:00', type: 'Double', brideName: 'Neema', groomName: 'Juma', hostFamily: 'The families of Juma and Neema', receptionDetails: 'Reception follows at the same venue', rsvpDetails: 'Kindly reply by 1 December', familyDescriptionEn: 'The families of {{eventName}} warmly invite you to celebrate this special occasion.', familyDescriptionSw: 'Familia ya Bwana na Bibi {{eventName}} inapenda kuwakaribisha kusherehekea siku hii maalum.', roseCorners: true },
+  anniversary: { design: 'anniversary-01-gilded-evening', color: '#c9a227', event: 'Mushi Family 25th Anniversary', guest: 'Mzee Peter Mushi', venue: 'Kilimanjaro Hotel', venueAddress: 'Arusha', date: '2026-12-27T19:00', type: 'Double' },
+  engagement: { design: 'engagement-01-promise-rings', color: '#c46a3a', event: 'Amani & Rehema Engagement', guest: 'Dada Joyce', venue: 'Njiro Gardens', venueAddress: 'Arusha', date: '2026-11-28T15:00' },
+  'baby-shower': { design: 'baby-shower-01-storybook-bunting', color: '#4f9a89', event: "Baby Tumaini's Shower", guest: 'Shangazi Rose', venue: 'Mikocheni B', venueAddress: 'Dar es Salaam', date: '2026-12-05T14:00' },
+  'bridal-shower': { design: 'bridal-shower-01-scalloped-linen', color: '#d4688a', event: "Neema's Kitchen Party", guest: 'Mama Asha', venue: 'Sea Cliff Courtyard', venueAddress: 'Dar es Salaam', date: '2026-11-29T15:30' },
+  'retirement-farewell': { design: 'retirement-farewell-01-new-chapter', color: '#d9801f', event: "Mzee Salim's Retirement", guest: 'Mwalimu Hamisi', venue: 'Dodoma Secondary School Hall', venueAddress: 'Dodoma', date: '2026-12-10T11:00' },
+  graduation: { design: 'graduation-01-ivory-and-olive', color: '#9a763c', event: 'Graduation Celebration', graduateName: 'Grace Mollel', graduationYear: 2026, graduationMessage: 'Please join us to celebrate this achievement.', venue: 'UDOM Main Campus', venueAddress: 'Dodoma', date: '2026-12-18T10:00', rsvpDetails: 'RSVP by 10 December · +255 712 345 678', guest: 'Grace Mollel' },
+  'send-off': { design: 'send-off-01-paper-journey', color: '#178c8c', event: "Grace's Send-off", guest: 'Kaka Emmanuel', venue: 'Mwanza Gymkhana Club', venueAddress: 'Mwanza', date: '2026-12-13T17:00' },
+  confirmation: { design: 'confirmation-02-evening-grace', color: '#c9a227', event: 'Kipaimara ya Daudi', guest: 'Familia ya Kimaro', venue: 'Parokia ya Mt. Joseph', venueAddress: 'Moshi', date: '2026-12-06T09:30', type: 'Double' },
 };
 
 (async () => {
   await fs.mkdir(OUT, { recursive: true });
   for (const [category, s] of Object.entries(SAMPLES)) {
     const template = { designKey: s.design, qrPositionX: 390, qrPositionY: 1040, namePositionX: 540, namePositionY: 700 };
-    const event = { id: 'demo', category, eventName: s.event, eventDate: when(s.date), venue: s.venue, accentColor: s.color, customBackgroundUrl: null };
+    const event = { id: 'demo', category, eventName: s.event, graduateName: s.graduateName, graduationYear: s.graduationYear, graduationMessage: s.graduationMessage, graduationClosing: s.graduationClosing, familyDescriptionEn: s.familyDescriptionEn, familyDescriptionSw: s.familyDescriptionSw, brideName: s.brideName, groomName: s.groomName, hostFamily: s.hostFamily, receptionDetails: s.receptionDetails, rsvpDetails: s.rsvpDetails, roseCorners: Boolean(s.roseCorners), eventDate: when(s.date), venue: s.venue, venueAddress: s.venueAddress, accentColor: s.color, customBackgroundUrl: null };
     const guest = { guestName: s.guest, cardType: s.type || 'Single', qrToken: `sample-${category}` };
     const url = await generateCard({ guest, event, template });
     const file = path.join(__dirname, '..', 'public', url);

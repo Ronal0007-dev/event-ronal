@@ -2,17 +2,24 @@
 const sequelize = require('../config/database');
 const User = require('./User');
 const AdminUser = require('./AdminUser');
+const AdminPasswordReset = require('./AdminPasswordReset');
 const PasswordReset = require('./PasswordReset');
 const CardTemplate = require('./CardTemplate');
 const Event = require('./Event');
 const Guest = require('./Guest');
 const DeliveryLog = require('./DeliveryLog');
+const MessageJob = require('./MessageJob');
+const PackagePurchase = require('./PackagePurchase');
 
 // User 1 - * Event
 User.hasMany(Event, { foreignKey: 'userId', onDelete: 'CASCADE' });
 Event.belongsTo(User, { foreignKey: 'userId' });
 User.hasMany(PasswordReset, { foreignKey: 'userId', onDelete: 'CASCADE' });
 PasswordReset.belongsTo(User, { foreignKey: 'userId' });
+User.hasMany(PackagePurchase, { foreignKey: 'userId', onDelete: 'CASCADE' });
+PackagePurchase.belongsTo(User, { foreignKey: 'userId' });
+AdminUser.hasMany(AdminPasswordReset, { foreignKey: 'adminUserId', onDelete: 'CASCADE' });
+AdminPasswordReset.belongsTo(AdminUser, { foreignKey: 'adminUserId' });
 
 // CardTemplate 1 - * Event
 CardTemplate.hasMany(Event, { foreignKey: 'templateId', onDelete: 'SET NULL' });
@@ -28,4 +35,4 @@ DeliveryLog.belongsTo(Guest, { foreignKey: 'guestId' });
 Event.hasMany(DeliveryLog, { foreignKey: 'eventId', onDelete: 'CASCADE' });
 DeliveryLog.belongsTo(Event, { foreignKey: 'eventId' });
 
-module.exports = { sequelize, User, AdminUser, PasswordReset, CardTemplate, Event, Guest, DeliveryLog };
+module.exports = { sequelize, User, AdminUser, AdminPasswordReset, PasswordReset, CardTemplate, Event, Guest, DeliveryLog, MessageJob, PackagePurchase };

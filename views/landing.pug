@@ -20,7 +20,7 @@ block content
 
         .hero-stack(data-reveal aria-hidden='false')
           img.c2(src='/img/showcase/birthday.jpg' alt='Sample birthday invitation card in vermilion with confetti' width='600' height='833')
-          img.c3(src='/img/showcase/graduation.jpg' alt='Sample graduation party card in forest green with a mortarboard' width='600' height='833')
+          img.c3(src='/img/showcase/grad1.jpg' alt='Sample graduation party card in forest green with a mortarboard' width='600' height='833')
           img.c1(src='/img/showcase/wedding.jpg' alt='Sample wedding invitation card with an arch and a QR code' width='600' height='833')
           .scan-chip
             i.bi.bi-check-circle-fill
@@ -235,31 +235,33 @@ block content
           span.section-label 06 / Get in touch
           h2 Have a question?
           p.muted Tell us what you’d like to know about setting up an event, sending invitations or checking in guests.
-          .contact-note#contactNotice
-            i.bi.bi-info-circle(aria-hidden='true')
-            span This form is a preview and is not connected to message delivery yet.
-        form.contact-form(data-reveal aria-label='Contact form preview' aria-describedby='contactNotice')
+          .contact-note#contactNotice(role='status' aria-live='polite')
+            i.bi.bi-envelope(aria-hidden='true')
+            span#contactNoticeText Send us a message and we’ll get back to you by email.
+        form#contactForm.contact-form(data-reveal aria-label='Contact form' aria-describedby='contactNotice' novalidate)
           .contact-fields
             .contact-field
               label.form-label(for='contactName') Your name
-              input#contactName.form-control(type='text' name='name' autocomplete='name' placeholder='e.g. Amina Juma')
+              input#contactName.form-control(type='text' name='name' autocomplete='name' placeholder='e.g. Amina Juma' minlength='2' maxlength='100' required)
             .contact-field
               label.form-label(for='contactEmail') Email address
-              input#contactEmail.form-control(type='email' name='email' autocomplete='email' placeholder='you@example.com')
+              input#contactEmail.form-control(type='email' name='email' autocomplete='email' placeholder='you@domain.com' maxlength='254' required)
             .contact-field.contact-field-wide
               label.form-label(for='contactSubject') What can we help with?
-              select#contactSubject.form-select(name='subject')
-                option(value='' selected) Choose a topic
+              select#contactSubject.form-select(name='subject' required)
+                option(value='' selected disabled) Choose a topic
                 option(value='getting-started') Getting started
                 option(value='invitations') Invitations and delivery
                 option(value='check-in') Guest check-in
                 option(value='other') Something else
             .contact-field.contact-field-wide
               label.form-label(for='contactMessage') Your message
-              textarea#contactMessage.form-control(name='message' rows='4' placeholder='Write your question here…')
+              textarea#contactMessage.form-control(name='message' rows='4' placeholder='Write your question here…' minlength='10' maxlength='5000' required)
           .contact-submit
-            span.small.text-muted Contact submissions are not enabled yet.
-            button.btn.btn-primary(type='button' disabled) Send message
+            span.small.text-muted Your details will only be used to reply to this message.
+            button.btn.btn-primary(type='submit')
+              span(data-contact-submit-label) Send message
+              span.spinner-border.spinner-border-sm.ms-2.d-none(role='status' aria-hidden='true')
 
   //- ---------------- Closing ----------------
   section.closing

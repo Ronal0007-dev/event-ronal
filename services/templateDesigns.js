@@ -10,6 +10,7 @@
 
 const W = 1080;
 const H = 1500;
+const { scriptTextPath } = require('./scriptTypography');
 
 /* ----------------------------- colour helpers ----------------------------- */
 
@@ -184,11 +185,110 @@ const motifs = {
 
   arch(P) {
     return `
-      <path d="M60 1445V560A480 480 0 0 1 1020 560V1445Z" fill="#ffffff" opacity="0.6"/>
-      <path d="M60 1445V560A480 480 0 0 1 1020 560V1445" fill="none" stroke="${P.mid}" stroke-width="5"/>
-      <path d="M82 1445V560A458 458 0 0 1 998 560V1445" fill="none" stroke="${P.soft}" stroke-width="3"/>
-      ${star4(40, 60, 20, P.mid)}${star4(1040, 70, 16, P.alt1)}${star4(540, 56, 14, P.mid)}
-      <circle cx="40" cy="260" r="6" fill="${P.soft}"/><circle cx="1038" cy="420" r="5" fill="${P.mid}"/>`;
+      <path d="M80 1450V575A460 460 0 0 1 1000 575V1450Z" fill="#fffdf8" opacity=".62"/>
+      <path d="M66 1450V565A474 474 0 0 1 1014 565V1450" fill="none" stroke="url(#foilGold)" stroke-width="4"/>
+      <path d="M88 1450V575A452 452 0 0 1 992 575V1450" fill="none" stroke="${P.mid}" stroke-width="1.5"/>
+      <path d="M106 1450V585A434 434 0 0 1 974 585V1450" fill="none" stroke="${P.soft}" stroke-width="2"/>
+      <path d="M540 60c-18 25-18 45 0 62 18-17 18-37 0-62zm0 20c-5 8-5 15 0 21 5-6 5-13 0-21z" fill="url(#foilGold)"/>
+      <circle cx="540" cy="127" r="4" fill="${P.mid}"/>`;
+  },
+
+  gardenWreath(P) {
+    let left = '';
+    let right = '';
+    for (let y = 260; y <= 1260; y += 92) {
+      const shift = Math.sin(y / 150) * 28;
+      left += `<path d="M98 ${y + 50}q${-18 + shift} -35 7 -70" fill="none" stroke="${P.deep}" stroke-width="3" stroke-linecap="round"/>
+        ${leaf(82 + shift, y + 14, 42, -52, y % 2 ? P.mid : P.alt1, .84)}
+        ${leaf(112, y - 2, 34, 48, P.soft, .85)}`;
+      right += `<path d="M982 ${y + 50}q${18 - shift} -35 -7 -70" fill="none" stroke="${P.deep}" stroke-width="3" stroke-linecap="round"/>
+        ${leaf(998 - shift, y + 14, 42, 52, y % 2 ? P.mid : P.alt1, .84)}
+        ${leaf(968, y - 2, 34, -48, P.soft, .85)}`;
+      if (y % 184 === 76) {
+        left += flower(94, y, 18, P.soft, P.mid);
+        right += flower(986, y, 18, P.soft, P.mid);
+      }
+    }
+    return `<rect x="50" y="50" width="980" height="1400" fill="none" stroke="${P.mid}" stroke-width="1.4"/>
+      <rect x="62" y="62" width="956" height="1376" fill="none" stroke="${P.soft}" stroke-width="2"/>
+      ${left}${right}
+      <path d="M260 166q280-68 560 0" fill="none" stroke="${P.deep}" stroke-width="2"/>
+      ${flower(540, 150, 26, P.soft, P.mid)}${leaf(490, 158, 42, -55, P.mid)}${leaf(590, 158, 42, 55, P.alt1)}`;
+  },
+
+  crescentBouquet(P) {
+    const bloom = (x, y, size, tint, rotation) =>
+      `<g transform="rotate(${rotation} ${x} ${y})">${flower(x, y, size, tint, P.mid)}
+        ${leaf(x - size, y + size, size * 1.65, -52, P.deep, .88)}
+        ${leaf(x + size * .85, y + size * .7, size * 1.4, 48, P.alt1, .88)}</g>`;
+    return `<path d="M66 1435V585A474 474 0 0 1 1014 585V1435" fill="none" stroke="url(#foilGold)" stroke-width="2"/>
+      <path d="M84 1435V592A456 456 0 0 1 996 592V1435" fill="none" stroke="${P.mid}" stroke-width="1"/>
+      <path d="M0 0h1080v1500H0z" fill="none" stroke="${P.soft}" stroke-width="24" opacity=".55"/>
+      ${bloom(76, 1420, 37, P.soft, -15)}${bloom(124, 1345, 28, P.alt1, 18)}
+      ${bloom(185, 1400, 23, P.soft, -8)}${bloom(1010, 92, 31, P.soft, 18)}
+      ${bloom(958, 148, 23, P.alt1, -8)}
+      <path d="M45 1450q80-12 165-84m738-1250q68-18 102-92" fill="none" stroke="${P.deep}" stroke-width="3" stroke-linecap="round"/>`;
+  },
+
+  roseGarden(P) {
+    const corner = (x, y, flip = false) => {
+      const transform = flip ? `translate(${x} ${y}) scale(-1 1)` : `translate(${x} ${y})`;
+      return `<g transform="${transform}">
+        <path d="M0 0c34 55 74 105 145 148M28 34q-3 42 38 55m-2-29q38-19 58 11m-20 1q-4 40 31 54" fill="none" stroke="${P.deep}" stroke-width="4" stroke-linecap="round"/>
+        ${leaf(34, 75, 58, -48, P.mid)}${leaf(92, 105, 50, 51, P.alt1)}${leaf(127, 145, 44, -46, P.mid)}
+        ${flower(67, 57, 34, P.soft, P.mid)}${flower(139, 151, 24, P.alt1, P.deep)}
+        <path d="M20 20q10 40 47 37" fill="none" stroke="url(#foilGold)" stroke-width="2"/></g>`;
+    };
+    return `<rect x="46" y="46" width="988" height="1408" rx="8" fill="none" stroke="url(#foilGold)" stroke-width="3"/>
+      <rect x="60" y="60" width="960" height="1380" rx="5" fill="none" stroke="${P.mid}" stroke-width="1.3"/>
+      ${corner(76, 76)}${corner(1004, 1424, true)}
+      <path d="M270 166h210m120 0h210" stroke="url(#foilGold)" stroke-width="2"/>
+      <path d="M540 148c-16 17-16 34 0 51 16-17 16-34 0-51z" fill="${P.mid}"/>`;
+  },
+
+  gildedFrame(P) {
+    return `
+      <rect x="48" y="48" width="984" height="1404" rx="8" fill="none" stroke="${P.mid}" stroke-width="3"/>
+      <rect x="62" y="62" width="956" height="1376" rx="5" fill="none" stroke="${P.alt1}" stroke-width="1.5"/>
+      <path d="M470 150h-90m230 0h-90" stroke="${P.mid}" stroke-width="2"/>
+      <path d="M540 133l18 17-18 17-18-17z" fill="${P.mid}"/>
+      <circle cx="540" cy="150" r="35" fill="none" stroke="${P.mid}" stroke-width="1.5"/>`;
+  },
+
+  africanGeometry(P) {
+    const band = (y) => Array.from({ length: 14 }, (_, i) => {
+      const x = 70 + i * 72;
+      return `<path d="M${x} ${y}l18 20-18 20-18-20z" fill="none" stroke="${P.mid}" stroke-width="2"/>
+        <path d="M${x + 25} ${y + 5}l13 15-13 15-13-15z" fill="${P.alt1}" opacity="0.72"/>`;
+    }).join('');
+    return `<rect x="42" y="42" width="996" height="1416" fill="none" stroke="${P.deep}" stroke-width="2"/>
+      <rect x="57" y="57" width="966" height="1386" fill="none" stroke="${P.mid}" stroke-width="1"/>
+      ${band(118)}${band(1340)}
+      <path d="M110 240v980M970 240v980" stroke="${P.mid}" stroke-width="2" opacity="0.55"/>`;
+  },
+
+  quietVows(P) {
+    return `
+      <rect x="72" y="72" width="936" height="1356" fill="none" stroke="${P.mid}" stroke-width="2"/>
+      <rect x="87" y="87" width="906" height="1326" fill="none" stroke="${P.deep}" stroke-width="1" opacity=".55"/>
+      <path d="M420 165h110m20 0h110" stroke="${P.mid}" stroke-width="1.5"/>
+      <circle cx="540" cy="165" r="5" fill="${P.mid}"/>
+      <path d="M512 139l28 26-28 26m56-52-28 26 28 26" fill="none" stroke="${P.mid}" stroke-width="1.25" opacity=".75"/>`;
+  },
+
+  heirloomEngraving(P) {
+    const corner = (x, y, sx, sy) => `<g transform="translate(${x} ${y}) scale(${sx} ${sy})" fill="none" stroke="${P.mid}" stroke-linecap="round">
+      <path d="M0 180C0 70 70 0 180 0M20 130C45 70 70 45 130 20M42 110C55 75 75 55 110 42" stroke-width="3"/>
+      <path d="M15 88c35-4 49-18 53-53 27 25 31 52 4 78-22 20-48 12-57-25z" fill="${P.soft}" stroke-width="2"/>
+      <circle cx="91" cy="90" r="12" fill="${P.mid}" stroke="none"/>
+    </g>`;
+    return `
+      <rect x="48" y="48" width="984" height="1404" fill="none" stroke="${P.mid}" stroke-width="2"/>
+      <rect x="62" y="62" width="956" height="1376" fill="none" stroke="${P.mid}" stroke-width="1" opacity=".55"/>
+      ${corner(75, 75, 1, 1)}${corner(1005, 75, -1, 1)}
+      ${corner(75, 1425, 1, -1)}${corner(1005, 1425, -1, -1)}
+      <path d="M470 175h140M485 181h110" stroke="${P.mid}" stroke-width="1"/>
+      <path d="M540 162l13 13-13 13-13-13z" fill="${P.mid}"/>`;
   },
 
   deco(P) {
@@ -310,6 +410,44 @@ const motifs = {
       <circle cx="60" cy="1400" r="120" fill="${P.soft}" opacity="0.7"/><circle cx="1030" cy="1330" r="90" fill="${P.soft}" opacity="0.7"/>`;
   },
 
+  graduation(P, { layout } = {}) {
+    const gold = '#b28a47';
+    const navy = '#18243a';
+    const cap = (x, y, scale = 1, fill = '#171a20') => `<g transform="translate(${x} ${y}) scale(${scale})">
+      <path d="M0 42L110 0l110 42-110 43z" fill="${fill}" stroke="#c6a45e" stroke-width="2"/>
+      <path d="M35 55v48q75 46 150 0V55l-75 29z" fill="${fill}"/>
+      <path d="M110 42l98 4v68" fill="none" stroke="#c6a45e" stroke-width="5"/>
+      <circle cx="208" cy="118" r="8" fill="#c6a45e"/>
+      <path d="M208 126v34m-9-3 9 10 9-10" fill="none" stroke="#c6a45e" stroke-width="5" stroke-linecap="round"/>
+    </g>`;
+    const diploma = (x, y, scale = 1) => `<g transform="translate(${x} ${y}) rotate(-16) scale(${scale})">
+      <rect x="0" y="12" width="215" height="66" rx="32" fill="#fffdf8" stroke="#d5c7aa" stroke-width="4"/>
+      <path d="M24 28h135m-135 16h92" stroke="#d8cfbf" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="170" cy="45" r="22" fill="${gold}"/><path d="M157 61l-7 43 20-12 17 17-3-47" fill="${navy}"/>
+      <circle cx="170" cy="45" r="12" fill="none" stroke="#f4e4bc" stroke-width="3"/>
+    </g>`;
+    if (layout === 'minimal-luxury') {
+      return `<rect x="40" y="40" width="1000" height="1420" fill="none" stroke="${gold}" stroke-width="3"/>
+        <rect x="55" y="55" width="970" height="1390" fill="none" stroke="${P.deep}" stroke-opacity=".35" stroke-width="1.5"/>
+        <path d="M150 215h255m320 0h205" stroke="${gold}" stroke-width="2"/>
+        ${cap(840, 98, .62, '#14181d')}
+        <circle cx="120" cy="1300" r="120" fill="${gold}" opacity=".06"/>`;
+    }
+    if (layout === 'modern-celebration') {
+      return `<path d="M-20 1110Q270 1040 550 1120T1100 1090V1510H-20Z" fill="${gold}" opacity=".18"/>
+        <path d="M-20 1175Q260 1085 560 1170T1100 1145" fill="none" stroke="${gold}" stroke-width="8" opacity=".55"/>
+        <g opacity=".92">${cap(850, 48, .55, '#15171c')}${diploma(82, 45, .48)}</g>
+        <circle cx="930" cy="260" r="145" fill="${gold}" opacity=".07"/>
+        <path d="M105 150h190m490 0h190" stroke="${gold}" stroke-width="2"/>`;
+    }
+    return `<path d="M0 0h270Q210 60 250 140T0 270Z" fill="${navy}"/>
+      <path d="M0 0h292Q230 66 267 150T0 300" fill="none" stroke="${gold}" stroke-width="8"/>
+      <rect x="48" y="48" width="984" height="1404" fill="none" stroke="${gold}" stroke-width="3"/>
+      <rect x="62" y="62" width="956" height="1376" fill="none" stroke="${navy}" stroke-opacity=".38" stroke-width="1.5"/>
+      ${cap(830, 88, .68, navy)}${diploma(82, 1220, .62)}
+      <path d="M108 1190h250m365 0h250" stroke="${gold}" stroke-width="2"/>`;
+  },
+
   plane(P) {
     return `
       <path d="M70 250C250 60 520 300 800 180" stroke="${P.deep}" stroke-width="4" fill="none" stroke-dasharray="3 16" stroke-linecap="round"/>
@@ -332,39 +470,216 @@ const motifs = {
       ${star4(150, 150, 20, P.alt1)}${star4(930, 170, 24, P.mid)}${star4(990, 60, 12, P.alt1)}
       <circle cx="60" cy="1390" r="130" fill="${P.soft}" opacity="0.7"/><circle cx="1040" cy="1400" r="100" fill="${P.soft}" opacity="0.7"/>`;
   },
+
+  weddingFloral(P) {
+    const rose = (x, y, size, base, highlight) => {
+      let petals = '';
+      for (let layer = 0; layer < 3; layer += 1) {
+        const count = 7 + layer * 2;
+        const radius = size * (0.72 - layer * 0.19);
+        for (let i = 0; i < count; i += 1) {
+          const angle = (360 / count) * i + layer * 17;
+          const cx = x + Math.cos((angle * Math.PI) / 180) * radius * 0.25;
+          const cy = y + Math.sin((angle * Math.PI) / 180) * radius * 0.25;
+          petals += `<ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(radius * 0.43)}" ry="${f(radius * 0.66)}"
+            transform="rotate(${angle} ${f(cx)} ${f(cy)})" fill="${layer % 2 ? highlight : base}" stroke="#fff9f0" stroke-opacity=".3" stroke-width="2"/>`;
+        }
+      }
+      return `<g>${petals}<circle cx="${x}" cy="${y}" r="${f(size * .25)}" fill="${highlight}"/>
+        <path d="M${x - size * .12} ${y + size * .06}q${size * .14} ${-size * .22} ${size * .31} 0q${-size * .12} ${size * .2} ${-size * .31} ${size * .12}" fill="none" stroke="${base}" stroke-width="4"/></g>`;
+    };
+    const leafSpray = (x, y, scale, flip = false) => {
+      const direction = flip ? -1 : 1;
+      let leaves = `<path d="M${x} ${y + 230 * scale}Q${x + 55 * direction * scale} ${y + 110 * scale} ${x + 135 * direction * scale} ${y}" fill="none" stroke="#526348" stroke-width="${4 * scale}"/>`;
+      for (let i = 0; i < 7; i += 1) {
+        const yy = y + (26 + i * 27) * scale;
+        const xx = x + direction * (18 + i * 15) * scale;
+        leaves += `<ellipse cx="${xx}" cy="${yy}" rx="${24 * scale}" ry="${10 * scale}" transform="rotate(${direction * -36} ${xx} ${yy})" fill="${i % 2 ? '#829174' : '#a6a18a'}"/>
+          <ellipse cx="${x + direction * (48 + i * 11) * scale}" cy="${yy + 13 * scale}" rx="${23 * scale}" ry="${9 * scale}" transform="rotate(${direction * 38} ${x + direction * (48 + i * 11) * scale} ${yy + 13 * scale})" fill="${i % 2 ? '#64765b' : '#9a9b82'}"/>`;
+      }
+      return leaves;
+    };
+    return `<rect x="34" y="34" width="1012" height="1432" rx="5" fill="none" stroke="url(#foilGold)" stroke-width="3"/>
+      <rect x="49" y="49" width="982" height="1402" rx="4" fill="none" stroke="${P.mid}" stroke-width="1.5"/>
+      <path d="M390 112h120m60 0h120" stroke="url(#foilGold)" stroke-width="2"/>
+      <path d="M540 101l11 11-11 11-11-11z" fill="url(#foilGold)"/>
+      ${leafSpray(25, 115, .95)}${leafSpray(1050, 60, .92, true)}
+      ${rose(100, 145, 55, '#7b1835', '#d47b85')}
+      ${rose(1000, 155, 62, '#a32e45', '#efc3ab')}
+      ${rose(104, 1190, 69, '#78172f', '#d58a92')}
+      ${rose(980, 1370, 56, '#a52e45', '#efc8b2')}
+      ${rose(45, 1360, 39, '#c46b68', '#f0d9c0')}
+      <path d="M58 260q25 100 8 190M1022 300q-24 110-4 180M68 1000q18 82 0 142M1000 1040q-18 80 0 130" fill="none" stroke="#a79572" stroke-opacity=".6" stroke-width="2"/>`;
+  },
+
+  weddingBurgundy(P) {
+    const flower = (x, y, size, tint, light) => {
+      let out = '';
+      for (let layer = 0; layer < 3; layer += 1) {
+        const count = 6 + layer * 2;
+        for (let i = 0; i < count; i += 1) {
+          const a = i * 360 / count + layer * 19;
+          const r = size * (.55 - layer * .13);
+          const px = x + Math.cos(a * Math.PI / 180) * r * .24;
+          const py = y + Math.sin(a * Math.PI / 180) * r * .24;
+          out += `<ellipse cx="${f(px)}" cy="${f(py)}" rx="${f(r * .43)}" ry="${f(r * .66)}" transform="rotate(${a} ${f(px)} ${f(py)})" fill="${layer % 2 ? light : tint}" stroke="#fff" stroke-opacity=".38" stroke-width="2"/>`;
+        }
+      }
+      return `${out}<circle cx="${x}" cy="${y}" r="${size * .2}" fill="#d9b77d"/>`;
+    };
+    const leaf = (x, y, rx, rot, color) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${rx * .38}" transform="rotate(${rot} ${x} ${y})" fill="${color}"/>`;
+    let foliage = `<path d="M25 210C145 320 12 490 170 640S28 950 178 1125s-34 235-72 305" fill="none" stroke="#60725d" stroke-width="8"/>`;
+    for (let i = 0; i < 10; i += 1) {
+      const y = 240 + i * 108;
+      const x = 70 + Math.sin(i * 1.5) * 55;
+      foliage += leaf(x - 24, y, 44, -42, i % 2 ? '#879783' : '#aeb8a4');
+      foliage += leaf(x + 25, y + 34, 39, 43, i % 2 ? '#9dab9a' : '#6d806a');
+    }
+    foliage += flower(84, 450, 62, '#d98291', '#f4c9c5');
+    foliage += flower(156, 610, 42, '#861f3c', '#d9818d');
+    foliage += flower(70, 760, 58, '#b34a61', '#f2b6b7');
+    foliage += flower(170, 930, 48, '#851e39', '#d6848d');
+    foliage += flower(75, 1100, 52, '#d7848f', '#f3cec5');
+    foliage += flower(158, 1240, 40, '#7d1b37', '#d08089');
+    return `<rect x="0" y="0" width="${W}" height="${H}" fill="#fffefd"/>
+      <rect x="52" y="0" width="112" height="${H}" fill="#74152f"/>
+      <rect x="164" y="0" width="9" height="${H}" fill="url(#foilGold)" opacity=".85"/>
+      <rect x="192" y="60" width="826" height="1380" fill="none" stroke="#e6ddd8" stroke-width="1.5"/>
+      ${foliage}
+      <path d="M220 1180v-885" stroke="#dfd5d0" stroke-width="1"/>`;
+  },
+
+  weddingSageMarble(P) {
+    const leaf = (x, y, rx, ry, rot, color) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(${rot} ${x} ${y})" fill="${color}"/>`;
+    const rose = (x, y, size) => {
+      let out = '';
+      for (let layer = 0; layer < 3; layer += 1) {
+        const count = 7 + layer * 2;
+        const radius = size * (.62 - layer * .15);
+        for (let i = 0; i < count; i += 1) {
+          const a = 360 / count * i + layer * 16;
+          const px = x + Math.cos(a * Math.PI / 180) * radius * .2;
+          const py = y + Math.sin(a * Math.PI / 180) * radius * .2;
+          out += `<ellipse cx="${f(px)}" cy="${f(py)}" rx="${f(radius * .42)}" ry="${f(radius * .63)}" transform="rotate(${a} ${f(px)} ${f(py)})" fill="${layer % 2 ? '#fffdf8' : '#f1eee5'}" stroke="#d4cbb9" stroke-width="2"/>`;
+        }
+      }
+      return `${out}<circle cx="${x}" cy="${y}" r="${size * .19}" fill="#dfd5bd"/>`;
+    };
+    let marble = '';
+    const veins = [
+      'M755 40C855 130 780 250 910 340S965 520 1080 580',
+      'M765 270C860 350 815 480 930 565S990 750 1080 805',
+      'M740 680C860 740 810 875 945 948S1000 1120 1080 1170',
+      'M760 1110C855 1180 820 1320 940 1380S1010 1450 1070 1495',
+      'M885 0C980 135 895 190 1040 275',
+      'M920 850C1000 900 930 1030 1080 1085',
+    ];
+    veins.forEach((d, i) => {
+      marble += `<path d="${d}" fill="none" stroke="${i % 2 ? '#e5ecdF' : '#8ca58e'}" stroke-width="${i % 2 ? 18 : 8}" opacity=".72"/>
+        <path d="${d}" fill="none" stroke="url(#foilGold)" stroke-width="2.2" opacity=".92"/>`;
+    });
+    let eucalyptus = `<path d="M716 965C800 830 830 660 940 488M720 976C846 1000 932 918 1030 820" fill="none" stroke="#526f5c" stroke-width="5"/>`;
+    for (let i = 0; i < 8; i += 1) {
+      eucalyptus += leaf(750 + i * 27, 865 - i * 48, 34, 16, -35, i % 2 ? '#a8b8a5' : '#728c78');
+      eucalyptus += leaf(796 + i * 22, 1000 - i * 27, 30, 13, 35, i % 2 ? '#dce3d6' : '#829885');
+    }
+    return `<rect width="${W}" height="${H}" fill="#fffefa"/>
+      <path d="M746 0H1080V1500H746Z" fill="#c6d8ca"/>
+      <path d="M746 0H1080V1500H746Z" fill="url(#sageStone)"/>
+      ${marble}
+      <rect x="724" y="0" width="18" height="${H}" fill="url(#foilGold)"/>
+      <rect x="36" y="36" width="1008" height="1428" fill="none" stroke="url(#foilGold)" stroke-width="3"/>
+      <rect x="51" y="51" width="978" height="1398" fill="none" stroke="#536f5d" stroke-width="1.5"/>
+      ${eucalyptus}
+      ${rose(756, 762, 45)}${rose(828, 730, 35)}${rose(795, 812, 27)}
+      ${leaf(768, 684, 56, 20, -40, '#708775')}${leaf(820, 650, 54, 18, 38, '#9eaf9d')}
+      <path d="M88 118h484m0 0h160" stroke="url(#foilGold)" stroke-width="1.5"/>`;
+  },
 };
 
 /* --------------------------------- catalogue -------------------------------- */
 
 const DESIGNS = [
-  { key: 'birthday-confetti', category: 'birthday', name: 'Confetti', motif: 'confetti' },
-  { key: 'birthday-balloons', category: 'birthday', name: 'Balloon Bunch', motif: 'balloons' },
-  { key: 'wedding-arch', category: 'wedding', name: 'The Arch', motif: 'arch' },
-  { key: 'wedding-vine', category: 'wedding', name: 'Garden Vine', motif: 'florals' },
-  { key: 'anniversary-deco', category: 'anniversary', name: 'Art Deco Night', motif: 'deco', dark: true },
-  { key: 'anniversary-hearts', category: 'anniversary', name: 'Hearts & Lines', motif: 'hearts' },
-  { key: 'engagement-rings', category: 'engagement', name: 'Two Rings', motif: 'rings' },
-  { key: 'engagement-sparkle', category: 'engagement', name: 'Sparkle', motif: 'sparkle' },
-  { key: 'baby-shower-bunting', category: 'baby-shower', name: 'Bunting', motif: 'bunting' },
-  { key: 'baby-shower-moon', category: 'baby-shower', name: 'Moon & Stars', motif: 'moonstars' },
-  { key: 'bridal-shower-scallop', category: 'bridal-shower', name: 'Scallop', motif: 'scallop' },
-  { key: 'bridal-shower-bloom', category: 'bridal-shower', name: 'Blush Bloom', motif: 'florals', opts: { flip: true } },
-  { key: 'retirement-farewell-sunset', category: 'retirement-farewell', name: 'Sunset', motif: 'sunset' },
-  { key: 'retirement-farewell-waves', category: 'retirement-farewell', name: 'Calm Waters', motif: 'waves' },
-  { key: 'graduation-cap', category: 'graduation', name: 'Mortarboard', motif: 'cap' },
-  { key: 'graduation-night', category: 'graduation', name: 'Night Sparkle', motif: 'sparkle', dark: true },
-  { key: 'send-off-plane', category: 'send-off', name: 'Paper Plane', motif: 'plane' },
-  { key: 'send-off-waves', category: 'send-off', name: 'Open Water', motif: 'waves', opts: { flip: true } },
-  { key: 'confirmation-light', category: 'confirmation', name: 'Morning Light', motif: 'cross' },
-  { key: 'confirmation-evening', category: 'confirmation', name: 'Evening Light', motif: 'cross', dark: true },
+  { key: 'birthday-01-confetti-social', category: 'birthday', name: 'Confetti Social', motif: 'confetti' },
+  { key: 'birthday-02-balloon-bouquet', category: 'birthday', name: 'Balloon Bouquet', motif: 'balloons' },
+  { key: 'birthday-03-garden-soiree', category: 'birthday', name: 'Garden Soirée', motif: 'florals' },
+  { key: 'birthday-04-gilded-arch', category: 'birthday', name: 'Gilded Arch', motif: 'arch' },
+  { key: 'wedding-01-floral-ivory', category: 'wedding', name: 'Rosewater Heirloom', motif: 'weddingFloral', weddingLayout: 'floral', noFlorals: true },
+  { key: 'wedding-02-burgundy-editorial', category: 'wedding', name: 'Burgundy Editorial', motif: 'weddingBurgundy', weddingLayout: 'editorial', noFlorals: true },
+  { key: 'wedding-03-sage-gold', category: 'wedding', name: 'Sage & Gilt', motif: 'weddingSageMarble', weddingLayout: 'sage', noFlorals: true },
+  { key: 'anniversary-01-gilded-evening', category: 'anniversary', name: 'Gilded Evening', motif: 'deco', dark: true },
+  { key: 'anniversary-02-keepsake-hearts', category: 'anniversary', name: 'Keepsake Hearts', motif: 'hearts' },
+  { key: 'anniversary-03-evergreen-wreath', category: 'anniversary', name: 'Evergreen Wreath', motif: 'gardenWreath' },
+  { key: 'anniversary-04-quiet-vows', category: 'anniversary', name: 'Quiet Vows', motif: 'quietVows' },
+  { key: 'engagement-01-promise-rings', category: 'engagement', name: 'Promise Rings', motif: 'rings' },
+  { key: 'engagement-02-starlit-promise', category: 'engagement', name: 'Starlit Promise', motif: 'sparkle' },
+  { key: 'engagement-03-rose-engraving', category: 'engagement', name: 'Rose Engraving', motif: 'roseGarden' },
+  { key: 'engagement-04-modern-heritage', category: 'engagement', name: 'Modern Heritage', motif: 'africanGeometry' },
+  { key: 'baby-shower-01-storybook-bunting', category: 'baby-shower', name: 'Storybook Bunting', motif: 'bunting' },
+  { key: 'baby-shower-02-moonlit-lullaby', category: 'baby-shower', name: 'Moonlit Lullaby', motif: 'moonstars' },
+  { key: 'baby-shower-03-little-garden', category: 'baby-shower', name: 'Little Garden', motif: 'florals' },
+  { key: 'baby-shower-04-soft-arch', category: 'baby-shower', name: 'Soft Arch', motif: 'arch' },
+  { key: 'bridal-shower-01-scalloped-linen', category: 'bridal-shower', name: 'Scalloped Linen', motif: 'scallop' },
+  { key: 'bridal-shower-02-blush-botanical', category: 'bridal-shower', name: 'Blush Botanical', motif: 'florals', opts: { flip: true } },
+  { key: 'bridal-shower-03-garden-wreath', category: 'bridal-shower', name: 'Garden Wreath', motif: 'gardenWreath' },
+  { key: 'bridal-shower-04-rosewater-frame', category: 'bridal-shower', name: 'Rosewater Frame', motif: 'roseGarden' },
+  { key: 'retirement-farewell-01-new-chapter', category: 'retirement-farewell', name: 'A New Chapter', motif: 'sunset' },
+  { key: 'retirement-farewell-02-calm-horizon', category: 'retirement-farewell', name: 'Calm Horizon', motif: 'waves' },
+  { key: 'retirement-farewell-03-garden-gathering', category: 'retirement-farewell', name: 'Garden Gathering', motif: 'florals' },
+  { key: 'retirement-farewell-04-timeless-tribute', category: 'retirement-farewell', name: 'Timeless Tribute', motif: 'quietVows' },
+  { key: 'graduation-01-ivory-and-olive', category: 'graduation', name: 'Ivory & Olive', motif: 'graduation', opts: { layout: 'minimal-luxury' }, graduationLayout: 'minimal-luxury', noFlorals: true },
+  { key: 'graduation-02-the-tassel', category: 'graduation', name: 'The Tassel', motif: 'graduation', opts: { layout: 'modern-celebration' }, graduationLayout: 'modern-celebration', noFlorals: true },
+  { key: 'graduation-03-navy-honours', category: 'graduation', name: 'Navy Honours', motif: 'graduation', opts: { layout: 'navy-party' }, graduationLayout: 'navy-party', noFlorals: true },
+  { key: 'send-off-01-paper-journey', category: 'send-off', name: 'Paper Journey', motif: 'plane' },
+  { key: 'send-off-02-open-horizon', category: 'send-off', name: 'Open Horizon', motif: 'waves', opts: { flip: true } },
+  { key: 'send-off-03-blooming-beginnings', category: 'send-off', name: 'Blooming Beginnings', motif: 'florals' },
+  { key: 'send-off-04-woven-paths', category: 'send-off', name: 'Woven Paths', motif: 'africanGeometry' },
+  { key: 'confirmation-01-morning-grace', category: 'confirmation', name: 'Morning Grace', motif: 'cross' },
+  { key: 'confirmation-02-evening-grace', category: 'confirmation', name: 'Evening Grace', motif: 'cross', dark: true },
+  { key: 'confirmation-03-lily-and-light', category: 'confirmation', name: 'Lily & Light', motif: 'florals' },
+  { key: 'confirmation-04-sacred-ornament', category: 'confirmation', name: 'Sacred Ornament', motif: 'deco' },
 ];
 
 const BY_KEY = Object.fromEntries(DESIGNS.map((d) => [d.key, d]));
 
+function occasionFlorals(category, P) {
+  const densityByCategory = {
+    wedding: 6,
+    anniversary: 5,
+    engagement: 5,
+    'bridal-shower': 6,
+    'baby-shower': 4,
+    birthday: 4,
+    'retirement-farewell': 4,
+    graduation: 3,
+    'send-off': 4,
+    confirmation: 4,
+  };
+  const count = densityByCategory[category] || 4;
+  const positions = [
+    [78, 315, -1],
+    [1002, 330, 1],
+    [75, 710, -1],
+    [1005, 720, 1],
+    [80, 1115, -1],
+    [1000, 1120, 1],
+  ];
+  let out = '';
+  for (let i = 0; i < count; i += 1) {
+    const [x, y, side] = positions[i];
+    const size = i % 2 === 0 ? 24 : 18;
+    const stemX = x + side * (i % 2 === 0 ? 34 : 24);
+    out += `<path d="M${f(stemX)} ${f(y + 72)}Q${f(stemX - side * 12)} ${f(y + 30)} ${f(x)} ${f(y)}" fill="none" stroke="${P.deep}" stroke-width="3" stroke-linecap="round" opacity=".62"/>`;
+    out += leaf(stemX - side * 8, y + 42, 34, side * 48, i % 2 ? P.alt1 : P.mid, 0.8);
+    out += flower(x, y, size, i % 2 ? P.soft : P.alt1, P.mid);
+  }
+  return out;
+}
+
 /** Starting colour offered for each occasion (the organiser can change it). */
 const CATEGORY_COLORS = {
   birthday: '#e4572e',
-  wedding: '#b4455f',
+  wedding: '#7B273D',
   anniversary: '#7d1f3a',
   engagement: '#c46a3a',
   'baby-shower': '#4f9a89',
@@ -380,30 +695,191 @@ const SWATCHES = ['#D95D39', '#E09F3E', '#B08936', '#7A8B45', '#52734D', '#245C4
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 /** Faux text blocks and a QR box so the picker thumbnails show where things will land. */
-function placeholders(P) {
-  const bar = (x, y, w, h, op = 0.28) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${P.text}" opacity="${op}"/>`;
-  return `${bar(420, 292, 240, 10)}${bar(250, 356, 580, 24, 0.4)}${bar(340, 410, 400, 24, 0.4)}
-    ${bar(400, 585, 280, 8)}${bar(250, 650, 580, 40, 0.4)}
-    <rect x="330" y="736" width="420" height="58" rx="29" fill="none" stroke="${P.text}" stroke-width="3" opacity="0.35"/>
-    ${bar(310, 860, 460, 20, 0.35)}${bar(450, 912, 180, 14)}${bar(360, 962, 360, 14)}
-    <rect x="370" y="1020" width="340" height="340" rx="22" fill="#fff"/>
-    <rect x="396" y="1046" width="288" height="288" rx="6" fill="none" stroke="${P.text}" stroke-width="3" opacity="0.35"/>
-    <rect x="410" y="1060" width="70" height="70" fill="${P.text}" opacity="0.35"/><rect x="600" y="1060" width="70" height="70" fill="${P.text}" opacity="0.35"/><rect x="410" y="1250" width="70" height="70" fill="${P.text}" opacity="0.35"/>
-    <rect x="520" y="1180" width="60" height="60" fill="${P.text}" opacity="0.2"/>`;
+function placeholders(P, design) {
+  const isWedding = design.category === 'wedding';
+  const isDark = P.dark;
+  const intro = isWedding ? 'TOGETHER WITH THEIR FAMILIES' : 'WITH JOY IN OUR HEARTS';
+  const occasion = {
+    birthday: 'A BIRTHDAY CELEBRATION',
+    wedding: 'REQUEST THE PLEASURE OF YOUR COMPANY',
+    anniversary: 'CELEBRATING A BEAUTIFUL JOURNEY',
+    engagement: 'CELEBRATING THEIR ENGAGEMENT',
+    'baby-shower': 'A LITTLE ONE IS ON THE WAY',
+    'bridal-shower': 'A GATHERING IN HER HONOUR',
+    'retirement-farewell': 'HONOURING A REMARKABLE JOURNEY',
+    graduation: 'CELEBRATING A NEW BEGINNING',
+    'send-off': 'A NEW CHAPTER BEGINS',
+    confirmation: 'CELEBRATING A SPECIAL DAY',
+  }[design.category] || 'A DAY TO REMEMBER';
+  const venue = isWedding ? 'THE GARDEN AT KIVUKONI' : 'THE GARDEN · DAR ES SALAAM';
+  const sub = isWedding ? 'DAR ES SALAAM · TANZANIA' : 'KINDLY JOIN US';
+  return `<g text-anchor="middle" fill="${P.text}">
+    <text x="540" y="300" font-family="Fraunces, Georgia, serif" font-size="21" font-weight="500" letter-spacing="5" opacity=".8">${intro}</text>
+    <path d="M398 334h125m32 0h125" stroke="url(#foilGold)" stroke-width="2"/>
+    <path d="M540 326l8 8-8 8-8-8z" fill="url(#foilGold)"/>
+    <text x="540" y="415" font-family="Fraunces, Georgia, serif" font-size="25" letter-spacing="3.5">${occasion}</text>
+    ${scriptTextPath('Amara', { x: 540, y: 548, size: isWedding ? 116 : 124, fill: P.text })}
+    ${isWedding ? `<text x="540" y="605" font-family="Fraunces, Georgia, serif" font-size="25" font-style="italic" fill="url(#foilGold)">&amp;</text>
+      ${scriptTextPath('Elias', { x: 540, y: 706, size: 116, fill: P.text })}` : ''}
+    <path d="M365 840v150M715 840v150" stroke="${P.mid}" stroke-opacity=".3"/>
+    <circle cx="190" cy="860" r="20" fill="${P.soft}"/><circle cx="540" cy="860" r="20" fill="${P.soft}"/><circle cx="890" cy="860" r="20" fill="${P.soft}"/>
+    <path d="M182 853h16v15h-16zm4-4v7m8-7v7m-12 0h16M532 860a8 8 0 1 1 16 0 8 8 0 1 1-16 0m8-5v6l4 2M890 871s-8-8-8-14a8 8 0 1 1 16 0c0 6-8 14-8 14zm0-12a2 2 0 1 0 0-4 2 2 0 0 0 0 4" fill="none" stroke="${P.deep}" stroke-width="2"/>
+    <text x="190" y="904" text-anchor="middle" fill="${P.mid}" font-family="Fraunces, Georgia, serif" font-size="20" font-style="italic">Date</text>
+    <text x="190" y="931" text-anchor="middle" fill="${P.text}" font-family="Fraunces, Georgia, serif" font-size="15" letter-spacing="1">18TH JULY, 2027</text>
+    <text x="190" y="954" text-anchor="middle" fill="${P.text}" font-family="Fraunces, Georgia, serif" font-size="13" letter-spacing="2">SUNDAY</text>
+    <text x="540" y="904" text-anchor="middle" fill="${P.mid}" font-family="Fraunces, Georgia, serif" font-size="20" font-style="italic">Time</text>
+    <text x="540" y="931" text-anchor="middle" fill="${P.text}" font-family="Fraunces, Georgia, serif" font-size="17" letter-spacing="1">4:00 PM</text>
+    <text x="540" y="954" text-anchor="middle" fill="${P.text}" font-family="Fraunces, Georgia, serif" font-size="13" letter-spacing="2">ONWARDS</text>
+    <text x="890" y="904" text-anchor="middle" fill="${P.mid}" font-family="Fraunces, Georgia, serif" font-size="20" font-style="italic">Venue</text>
+    <text x="890" y="931" text-anchor="middle" fill="${P.text}" font-family="Fraunces, Georgia, serif" font-size="15" letter-spacing="1">${venue}</text>
+    <text x="890" y="954" text-anchor="middle" fill="${P.text}" font-family="Fraunces, Georgia, serif" font-size="12" letter-spacing="1">${sub}</text>
+    <rect x="473" y="1030" width="134" height="134" rx="4" fill="${isDark ? '#f5efe3' : '#fffdf8'}" opacity=".9"/>
+    <path d="M491 1048h40v40h-40zm58 0h40v40h-40zm-58 58h40v40h-40z" fill="${P.text}" opacity=".72"/>
+    <path d="M546 1106h8v8h-8zm18 0h9v9h-9zm-18 17h10v10h-10zm28-17h8v8h-8zm-20 27h8v8h-8z" fill="${P.text}" opacity=".72"/>
+    <text x="540" y="1210" font-family="Fraunces, Georgia, serif" font-size="17" letter-spacing="4" opacity=".8">KINDLY REPLY BY 01 JULY</text>
+    <text x="540" y="1275" font-family="Fraunces, Georgia, serif" font-size="15" letter-spacing="3" opacity=".65">AN INVITATION TO KEEP</text>
+  </g>`;
+}
+
+function weddingPreview(P, design) {
+  const layout = design.weddingLayout;
+  const centerX = layout === 'editorial' ? 630 : layout === 'sage' ? 360 : 540;
+  const ink = layout === 'sage' ? '#294838' : '#382b2d';
+  const rose = layout === 'editorial' ? '#7b1938' : '#a66f47';
+  const top = layout === 'editorial' ? 245 : 210;
+  const label = (text, y, size = 20, spacing = 4) => {
+    const safeText = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<text x="${centerX}" y="${y}" text-anchor="middle" fill="${ink}" font-family="Fraunces, Georgia, serif" font-size="${size}" letter-spacing="${spacing}">${safeText}</text>`;
+  };
+  const textAt = (x, text, y, size, fill = ink, spacing = 0) => {
+    const safeText = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<text x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-family="Fraunces, Georgia, serif" font-size="${size}" letter-spacing="${spacing}">${safeText}</text>`;
+  };
+  const script = (text, y, size) => scriptTextPath(text, { x: centerX, y, size, fill: rose });
+  const qrX = layout === 'editorial' ? 798 : layout === 'sage' ? 360 : 540;
+  const infoCenters = layout === 'editorial' ? [315, 585, 855] : layout === 'sage' ? [150, 380, 610] : [190, 540, 890];
+  const infoY = layout === 'editorial' ? top + 520 : top + 530;
+  const details = `<path d="M${(infoCenters[0] + infoCenters[1]) / 2} ${infoY - 5}v150M${(infoCenters[1] + infoCenters[2]) / 2} ${infoY - 5}v150" stroke="${ink}" stroke-opacity=".25"/>
+    ${infoCenters.map((x, index) => `<circle cx="${x}" cy="${infoY + 18}" r="19" fill="#f3e6e1"/>
+      <g fill="none" stroke="${rose}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${index === 0
+        ? `<rect x="${x - 8}" y="${infoY + 10}" width="16" height="16" rx="2"/><path d="M${x - 7} ${infoY + 15}h14m-10-9v7m6-7v7"/>`
+        : index === 1
+          ? `<circle cx="${x}" cy="${infoY + 18}" r="8"/><path d="M${x} ${infoY + 13}v6l4 2"/>`
+          : `<path d="M${x} ${infoY + 29}s-8-8-8-14a8 8 0 1 1 16 0c0 6-8 14-8 14z"/><circle cx="${x}" cy="${infoY + 13}" r="2"/>`}</g>`).join('')}
+    ${infoCenters.map((x, index) => textAt(x, ['Date', 'Time', 'Venue'][index], infoY + 62, 18, rose)).join('')}
+    ${textAt(infoCenters[0], '18TH JULY, 2027', infoY + 89, 14, ink, 1)}
+    ${textAt(infoCenters[0], 'SUNDAY', infoY + 110, 12, ink, 2)}
+    ${textAt(infoCenters[1], '4:00 PM', infoY + 89, 16, ink, 1)}
+    ${textAt(infoCenters[1], 'ONWARDS', infoY + 110, 12, ink, 2)}
+    ${textAt(infoCenters[2], 'THE GARDEN', infoY + 88, 14, ink, 1)}
+    ${textAt(infoCenters[2], 'DAR ES SALAAM', infoY + 109, 12, ink, 1)}`;
+  return `<g>
+    ${label('TOGETHER WITH THEIR FAMILIES', top, 18, 5)}
+    ${label('INVITE YOU TO CELEBRATE', top + 64, 18, 3)}
+    ${script('Amara', top + 205, layout === 'editorial' ? 112 : 116)}
+    ${label('&', top + 252, 22, 0)}
+    ${script('Elias', top + 342, layout === 'editorial' ? 110 : 116)}
+    ${label('IN CELEBRATION OF THEIR WEDDING', top + 398, 17, 3)}
+    ${details}
+    ${textAt(centerX, 'RECEPTION FOLLOWS · 4 PM', infoY + 178, 15, ink, 2)}
+    <rect x="${qrX - 39}" y="${top + 940}" width="78" height="78" fill="#fff" stroke="url(#foilGold)" stroke-width="2"/>
+    <path d="M${qrX - 26} ${top + 953}h20v20h-20zm32 0h20v20h-20zm-32 32h20v20h-20z" fill="${ink}"/>
+    ${label('KINDLY RSVP BY 01 JULY', top + 870, 14, 3)}
+  </g>`;
+}
+
+function graduationPreview(P, design) {
+  const layout = design.graduationLayout;
+  const center = 540;
+  const ink = layout === 'navy-party' ? '#18243a' : '#25231f';
+  const gold = '#a27a39';
+  const dateY = layout === 'minimal-luxury' ? 1000 : layout === 'modern-celebration' ? 960 : 1035;
+  const info = `<path d="M265 ${dateY - 30}v132m275-132v132m275-132v132" stroke="${gold}" stroke-opacity=".46"/>
+    ${[['DATE', '24 JUNE 2026'], ['TIME', '4:00 PM'], ['VENUE', 'THE GRAND HALL']].map(([label, value], index) =>
+    `<text x="${265 + index * 275}" y="${dateY}" text-anchor="middle" fill="${gold}" font-family="Georgia,serif" font-size="16" letter-spacing="2">${label}</text>
+     <text x="${265 + index * 275}" y="${dateY + 36}" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="16">${value}</text>`).join('')}
+    <text x="${center}" y="${dateY + 145}" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="15" letter-spacing="3">RSVP BY 15 JUNE · +255 712 345 678</text>`;
+  const script = (text, y, size, fill = ink) => scriptTextPath(text, { x: center, y, size, fill });
+  let artwork;
+
+  if (layout === 'minimal-luxury') {
+    artwork = `<text x="${center}" y="396" text-anchor="middle" fill="${gold}" opacity=".13" font-family="Georgia,serif" font-size="254" font-weight="700">2026</text>
+      ${script('Graduate', 430, 92, '#68743f')}
+      <text x="${center}" y="560" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="22" letter-spacing="4">CLASS OF 2026</text>
+      ${script('Amara Mushi', 704, 66, ink)}
+      <text x="${center}" y="790" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="19">Please join us to celebrate</text>${info}`;
+  } else if (layout === 'modern-celebration') {
+    artwork = `<text x="${center}" y="220" text-anchor="middle" fill="${ink}" font-family="Arial,sans-serif" font-size="20" letter-spacing="8">CELEBRATING</text>
+      ${script('Graduation', 385, 120)}
+      <text x="${center}" y="510" text-anchor="middle" fill="${gold}" font-family="Georgia,serif" font-size="166">2026</text>
+      <text x="${center}" y="585" text-anchor="middle" fill="${ink}" font-family="Arial,sans-serif" font-size="17" letter-spacing="3">THE TASSEL WAS WORTH THE HASSLE</text>
+      ${script('Amara Mushi', 735, 66, ink)}
+      <text x="${center}" y="795" text-anchor="middle" fill="${ink}" font-family="Arial,sans-serif" font-size="17" letter-spacing="4">NEW CHAPTER. NEW DREAMS.</text>
+      ${script('Bright future.', 885, 48, gold)}${info}`;
+  } else {
+    artwork = `<text x="${center}" y="222" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="19" letter-spacing="5">PLEASE JOIN US TO CELEBRATE</text>
+      ${script('Graduation', 380, 110, '#18243a')}
+      ${script('Party', 500, 80, gold)}
+      <text x="${center}" y="640" text-anchor="middle" fill="${gold}" font-family="Georgia,serif" font-size="18" letter-spacing="5">HONOURING</text>
+      ${script('Amara Mushi', 750, 78, '#18243a')}${info}`;
+  }
+
+  return `<g>${artwork}
+    <rect x="440" y="1265" width="200" height="200" rx="8" fill="#fffdf8" stroke="${gold}" stroke-width="2"/>
+    <path d="M470 1295h55v55h-55zm80 0h55v55h-55zm-80 80h55v55h-55z" fill="${ink}"/>
+    <text x="540" y="1490" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="12" letter-spacing="2">QR CHECK-IN</text>
+  </g>`;
 }
 
 /**
  * @returns {{ svg: string, textColor: string, dark: boolean }}
  */
 function renderDesign(key, accent, { preview = false } = {}) {
-  const design = BY_KEY[key] || BY_KEY['birthday-confetti'];
+  const design = BY_KEY[key] || DESIGNS[0];
   const color = HEX_RE.test(accent || '') ? accent : CATEGORY_COLORS[design.category];
-  const P = palette(color, Boolean(design.dark));
+  const designColor = design.graduationLayout
+    ? '#9a763c'
+    : design.weddingLayout === 'sage'
+    ? '#536f5d'
+    : design.weddingLayout === 'editorial'
+      ? '#74152f'
+      : design.weddingLayout === 'floral'
+        ? '#7b273d'
+        : color;
+  const P = palette(designColor, Boolean(design.dark));
+  if (design.weddingLayout === 'sage') P.text = '#294838';
+  if (design.weddingLayout) {
+    P.bg = design.weddingLayout === 'floral' ? '#fbf5ec' : '#fffefd';
+  }
+  if (design.graduationLayout) {
+    P.bg = '#faf7ef';
+    P.text = design.graduationLayout === 'navy-party' ? '#18243a' : '#28251f';
+  }
   const art = motifs[design.motif](P, design.opts || {});
+  const flowers = design.noFlorals || design.graduationLayout ? '' : occasionFlorals(design.category, P);
+  const paperTexture = `<pattern id="paperGrain" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="8" r="1" fill="${P.text}" opacity=".055"/>
+      <circle cx="19" cy="21" r=".8" fill="${P.mid}" opacity=".07"/>
+      <path d="M1 25l5-1m14-18 4-1" stroke="${P.text}" stroke-width=".6" opacity=".04"/>
+    </pattern>
+    <linearGradient id="foilGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8f682e"/><stop offset=".22" stop-color="#e7d19a"/>
+      <stop offset=".45" stop-color="#b68b47"/><stop offset=".62" stop-color="#f2dfa9"/>
+      <stop offset=".82" stop-color="#a97a35"/><stop offset="1" stop-color="#d9bd7a"/>
+    </linearGradient>
+    <linearGradient id="sageStone" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dfe9df"/><stop offset=".28" stop-color="#95b29c"/>
+      <stop offset=".52" stop-color="#d8e5d7"/><stop offset=".76" stop-color="#78957f"/>
+      <stop offset="1" stop-color="#dce8dd"/>
+    </linearGradient>`;
+  const paperFill = design.graduationLayout ? '#faf7ef' : design.weddingLayout === 'editorial' ? '#fffefd' : design.weddingLayout === 'sage' ? '#fffefa' : P.bg;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-    <rect width="${W}" height="${H}" fill="${P.bg}"/>
+    <defs>${paperTexture}</defs>
+    <rect width="${W}" height="${H}" fill="${paperFill}"/>
     ${art}
-    ${preview ? placeholders(P) : ''}
+    ${flowers}
+    <rect width="${W}" height="${H}" fill="url(#paperGrain)" opacity=".7"/>
+    ${preview ? design.graduationLayout ? graduationPreview(P, design) : design.weddingLayout ? weddingPreview(P, design) : placeholders(P, design) : ''}
   </svg>`;
   return { svg, textColor: P.text, dark: P.dark };
 }

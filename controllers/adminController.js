@@ -1,12 +1,17 @@
 'use strict';
 const bcrypt = require('bcryptjs');
+const crypto = require('node:crypto');
 const { Op, fn, col } = require('sequelize');
-const { AdminUser, User, Event, Guest } = require('../models');
+const { sequelize, AdminUser, AdminPasswordReset, User, Event, Guest } = require('../models');
 const { formatDateTime, formatShortDateTime } = require('../utils/format');
 const { deleteEvent } = require('../services/eventDeletionService');
 const { isEventBusy } = require('./guestController');
+const { packages } = require('../services/packageCatalog');
+const { sanitizeEmail } = require('../utils/sanitizeInput');
+const { getSmtpConfig, verifySmtpConnection, sendAdminPasswordResetEmail } = require('../services/passwordResetEmailService');
 
 const PAGE_SIZE = 25;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
 
 exports.showLogin = (req, res) => {
   if (req.session?.adminAuthenticated) return res.redirect('/admin');
@@ -17,12 +22,142 @@ exports.showLogin = (req, res) => {
     title: 'Administrator sign in',
     error: null,
     email: '',
+    success: req.query.reset === '1' ? 'Your administrator password has been reset. Sign in with your new password.' : null,
   });
 };
 
+exports.showForgotPassword = (req, res) =>
+  res.render('forgot-password', {
+    layoutMode: 'app',
+    adminMode: true,
+    title: 'Reset administrator password',
+    error: null,
+    success: null,
+    email: '',
+  });
+
+exports.requestPasswordReset = async (req, res) => {
+  const email = sanitizeEmail(req.body.email);
+  const renderForm = (status, error, success) =>
+    res.status(status).render('forgot-password', {
+      layoutMode: 'app',
+      adminMode: true,
+      title: 'Reset administrator password',
+      error,
+      success,
+      email,
+    });
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 160) {
+    return renderForm(422, 'Enter a valid email address.', null);
+  }
+  if (!getSmtpConfig()) {
+    return renderForm(
+      503,
+      'Password reset is temporarily unavailable because email delivery is not configured. Please contact support.',
+      null
+    );
+  }
+  try {
+    await verifySmtpConnection();
+  } catch (error) {
+    console.error(`[admin-auth] Password reset email service unavailable (code=${error.code || 'unknown'}, command=${error.command || 'unknown'}).`);
+    return renderForm(
+      503,
+      'Email delivery is temporarily unavailable. Please try again later or contact support.',
+      null
+    );
+  }
+
+  await AdminPasswordReset.destroy({ where: { expiresAt: { [Op.lte]: new Date() } } });
+  const admin = await AdminUser.findOne({ where: { email } });
+  if (admin) {
+    await AdminPasswordReset.destroy({ where: { adminUserId: admin.id } });
+    const token = crypto.randomBytes(32).toString('base64url');
+    const reset = await AdminPasswordReset.create({
+      adminUserId: admin.id,
+      tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+      expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+    });
+    try {
+      await sendAdminPasswordResetEmail(admin, token);
+    } catch (error) {
+      await reset.destroy();
+      console.error(`[admin-auth] Password reset email delivery failed (code=${error.code || 'unknown'}, command=${error.command || 'unknown'}).`);
+      return renderForm(
+        503,
+        'Email delivery is temporarily unavailable. Please try again later or contact support.',
+        null
+      );
+    }
+  }
+
+  return renderForm(
+    200,
+    null,
+    'If an administrator account exists for that email, a reset link has been sent. Check your inbox.'
+  );
+};
+
+exports.showResetPassword = async (req, res) => {
+  const token = String(req.query.token || '');
+  const reset = /^[A-Za-z0-9_-]{43}$/.test(token)
+    ? await AdminPasswordReset.findOne({
+        where: {
+          tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+          expiresAt: { [Op.gt]: new Date() },
+        },
+      })
+    : null;
+  return res.status(reset ? 200 : 400).render('reset-password', {
+    layoutMode: 'app',
+    adminMode: true,
+    title: 'Reset administrator password',
+    token: reset ? token : '',
+    error: reset ? null : 'This password reset link is invalid or has expired. Request a new link to continue.',
+  });
+};
+
+exports.resetPassword = async (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const confirmation = typeof req.body.confirmPassword === 'string' ? req.body.confirmPassword : '';
+  const renderError = (status, error, preservedToken = token) =>
+    res.status(status).render('reset-password', {
+      layoutMode: 'app',
+      adminMode: true,
+      title: 'Reset administrator password',
+      token: preservedToken,
+      error,
+    });
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return renderError(400, 'This password reset link is invalid or has expired. Request a new link to continue.', '');
+  }
+  if (password.length < 12) return renderError(422, 'Administrator passwords must be at least 12 characters.');
+  if (password !== confirmation) return renderError(422, 'The passwords do not match.');
+
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const passwordHash = await bcrypt.hash(password, 12);
+  const changed = await sequelize.transaction(async (transaction) => {
+    const reset = await AdminPasswordReset.findOne({
+      where: { tokenHash, expiresAt: { [Op.gt]: new Date() } },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!reset) return false;
+    await AdminUser.update({ passwordHash }, { where: { id: reset.adminUserId }, transaction });
+    await AdminPasswordReset.destroy({ where: { adminUserId: reset.adminUserId }, transaction });
+    return true;
+  });
+
+  if (!changed) {
+    return renderError(400, 'This password reset link is invalid or has expired. Request a new link to continue.', '');
+  }
+  return res.redirect('/admin/login?reset=1');
+};
+
 exports.login = async (req, res) => {
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
+  const email = sanitizeEmail(req.body.email);
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
   const admin = email ? await AdminUser.findOne({ where: { email } }) : null;
   const valid = admin
     ? await bcrypt.compare(password, admin.passwordHash)
@@ -70,7 +205,7 @@ exports.dashboard = async (req, res) => {
   const pageCount = Math.max(1, Math.ceil(userCount / PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount);
   const users = await User.findAll({
-    attributes: ['id', 'fullName', 'email', 'phone', 'smsCredits', 'whatsappCredits', 'createdAt'],
+    attributes: ['id', 'fullName', 'email', 'phone', 'smsCredits', 'whatsappCredits', 'signupMethod', 'lastSignInMethod', 'createdAt'],
     order: [['createdAt', 'DESC'], ['id', 'DESC']],
     limit: PAGE_SIZE,
     offset: (page - 1) * PAGE_SIZE,
@@ -79,7 +214,7 @@ exports.dashboard = async (req, res) => {
   const userIds = users.map((user) => user.id);
   const events = userIds.length
     ? await Event.findAll({
-        attributes: ['id', 'userId', 'category', 'eventName', 'eventDate', 'venue', 'status', 'accentColor', 'createdAt'],
+        attributes: ['id', 'userId', 'category', 'eventName', 'eventDate', 'venue', 'venueAddress', 'status', 'accentColor', 'createdAt'],
         where: { userId: { [Op.in]: userIds } },
         order: [['eventDate', 'DESC'], ['id', 'DESC']],
       })
@@ -118,6 +253,7 @@ exports.dashboard = async (req, res) => {
       eventName: event.eventName,
       eventDate: formatDateTime(event.eventDate),
       venue: event.venue,
+      venueAddress: event.venueAddress,
       status: event.status,
       accentColor: event.accentColor,
       createdAt: formatShortDateTime(event.createdAt),
@@ -140,9 +276,12 @@ exports.dashboard = async (req, res) => {
       phone: user.phone,
       smsCredits: user.smsCredits,
       whatsappCredits: user.whatsappCredits,
+      signupMethod: user.signupMethod,
+      lastSignInMethod: user.lastSignInMethod,
       createdAt: formatShortDateTime(user.createdAt),
       events: eventsByUser.get(Number(user.id)) || [],
     })),
+    packages,
     deleted: req.query.deleted === '1',
   });
 };
@@ -180,6 +319,7 @@ exports.confirmEventDeletion = async (req, res) => {
       ownerEmail: event.User.email,
       eventDate: formatDateTime(event.eventDate),
       venue: event.venue,
+      venueAddress: event.venueAddress,
       guests,
       cards,
     },
@@ -190,7 +330,7 @@ exports.confirmEventDeletion = async (req, res) => {
 exports.deleteEvent = async (req, res) => {
   const event = await findEventForDeletion(req, res);
   if (!event) return;
-  if (isEventBusy(event.id)) {
+  if (await isEventBusy(event.id)) {
     return res.status(409).render('error', {
       layoutMode: 'bare',
       title: 'Event is busy',

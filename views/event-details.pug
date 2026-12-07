@@ -1,4 +1,5 @@
 extends layout
+include mixins/typography-controls.pug
 
 block content
   #eventPage.frame(data-event-id=event.id data-admin-mode=adminMode data-sms-provider=smsProvider data-wa-provider=waProvider data-accent=event.accentColor)
@@ -86,27 +87,128 @@ block content
         .btn-group.btn-group-sm#pager
 
     .modal.fade#editEventModal(tabindex='-1' aria-hidden='true')
-      .modal-dialog.modal-dialog-centered
+      .modal-dialog.modal-dialog-centered.modal-xl.modal-dialog-scrollable
         .modal-content
           form#editEventForm(novalidate)
             .modal-header
-              h2.modal-title.h5 Edit event details
+              div
+                h2.modal-title.h5 Invitation design studio
+                p.small.text-muted.mb-0 Personalize the card and preview your changes as you make them.
               button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
-            .modal-body
+            .modal-body.studio-layout
               .alert.alert-danger.d-none#editEventError(role='alert')
               p.small.text-muted Updating event details will regenerate guest cards. Previously sent cards cannot be changed on guests' phones.
               .mb-3
                 label.form-label(for='editEventName') Event name
                 input#editEventName.form-control(type='text' name='eventName' maxlength='160' minlength='3' value=event.eventName required)
+              if event.category === 'graduation'
+                .studio-couple-fields
+                  span.section-kicker Graduation details
+                  .row.g-2
+                    .col-sm-6
+                      label.form-label(for='editGraduateName') Graduate's name
+                      input#editGraduateName.form-control(type='text' name='graduateName' maxlength='120' value=event.graduateName required)
+                    .col-sm-6
+                      label.form-label(for='editGraduationYear') Graduation year
+                      input#editGraduationYear.form-control(type='number' name='graduationYear' min='1900' max='2200' value=event.graduationYear required)
+                  .mb-3
+                    label.form-label(for='editGraduationMessage') Invitation message #[span.text-muted (optional)]
+                    input#editGraduationMessage.form-control(type='text' name='graduationMessage' maxlength='255' value=event.graduationMessage placeholder='The tassel was worth the hassle.')
+                  .mb-3
+                    label.form-label(for='editGraduationClosing') Closing line #[span.text-muted (optional)]
+                    input#editGraduationClosing.form-control(type='text' name='graduationClosing' maxlength='160' value=event.graduationClosing placeholder='The best is yet to come.')
+              if event.category === 'wedding'
+                .studio-couple-fields
+                  span.section-kicker Couple
+                  .row.g-2
+                    .col-sm-6
+                      label.form-label(for='editBrideName') Bride's name
+                      input#editBrideName.form-control(type='text' name='brideName' maxlength='120' value=event.brideName placeholder='Bride')
+                    .col-sm-6
+                      label.form-label(for='editGroomName') Groom's name
+                      input#editGroomName.form-control(type='text' name='groomName' maxlength='120' value=event.groomName placeholder='Groom')
+                  .mb-3
+                    label.form-label(for='editHostFamily') Family / hosts #[span.text-muted (optional)]
+                    input#editHostFamily.form-control(type='text' name='hostFamily' maxlength='180' value=event.hostFamily placeholder='Together with their families')
+                  .mb-3
+                    label.form-label(for='editReceptionDetails') Reception details #[span.text-muted (optional)]
+                    input#editReceptionDetails.form-control(type='text' name='receptionDetails' maxlength='255' value=event.receptionDetails placeholder='Reception follows at the same venue')
+              .mb-3
+                label.form-label(for='editRsvpDetails') RSVP details #[span.text-muted (optional)]
+                input#editRsvpDetails.form-control(type='text' name='rsvpDetails' maxlength='255' value=event.rsvpDetails placeholder='Kindly RSVP by 15 June · +255 712 345 678')
+              if event.category !== 'graduation'
+                .mb-3
+                  label.form-label(for='editFamilyDescriptionEn') Family invitation wording in English #[span.text-muted (optional)]
+                  textarea#editFamilyDescriptionEn.form-control(name='familyDescriptionEn' rows='2' maxlength='500' placeholder='The family of {{eventName}} warmly invites you to celebrate this special occasion.')= event.familyDescriptionEn
+                .mb-3
+                  label.form-label(for='editFamilyDescriptionSw') Family invitation wording in Kiswahili #[span.text-muted (optional)]
+                  textarea#editFamilyDescriptionSw.form-control(name='familyDescriptionSw' rows='2' maxlength='500' placeholder='Familia ya Bwana na Bibi {{eventName}} inapenda kuwakaribisha kusherehekea siku hii maalum.')= event.familyDescriptionSw
+                  .form-text The card uses the wording matching its selected language. Use #[code {{eventName}}] to insert the event name.
               .mb-3
                 label.form-label(for='editEventDate') Date &amp; time
                 input#editEventDate.form-control(type='datetime-local' name='eventDate' value=event.eventDateInput required)
               .mb-3
                 label.form-label(for='editEventVenue') Venue
                 input#editEventVenue.form-control(type='text' name='venue' maxlength='255' minlength='2' value=event.venue required)
+              .mb-3
+                label.form-label(for='editEventVenueAddress') Address / city #[span.text-muted (optional)]
+                input#editEventVenueAddress.form-control(type='text' name='venueAddress' maxlength='255' value=event.venueAddress placeholder='Street, city, or neighbourhood')
               .mb-1
                 label.form-label(for='editEventMapsLink') Google Maps link #[span.text-muted (optional)]
                 input#editEventMapsLink.form-control(type='url' name='mapsLink' maxlength='500' value=event.mapsLink)
+              .mb-3
+                label.form-label(for='editCardLanguage') Invitation language
+                select#editCardLanguage.form-select(name='cardLanguage' required)
+                  option(value='sw' selected=event.cardLanguage === 'sw') Kiswahili
+                  option(value='en' selected=event.cardLanguage === 'en') English
+              .studio-design-controls
+                span.section-kicker Card styling
+                .row.g-2
+                  .col-sm-6
+                    label.form-label(for='editAccentColor') Palette
+                    input#editAccentColor.form-control.form-control-color.w-100(type='color' name='accentColor' value=event.accentColor aria-label='Card accent colour')
+                    .studio-palette-swatches(aria-label='Curated colour palettes')
+                      button.studio-palette(type='button' data-color='#C89F63' aria-label='Champagne palette' title='Champagne' style='--palette:#C89F63')
+                      button.studio-palette(type='button' data-color='#71836B' aria-label='Sage palette' title='Sage' style='--palette:#71836B')
+                      button.studio-palette(type='button' data-color='#C47D7A' aria-label='Blush palette' title='Blush' style='--palette:#C47D7A')
+                      button.studio-palette(type='button' data-color='#7B273D' aria-label='Burgundy palette' title='Burgundy' style='--palette:#7B273D')
+                      button.studio-palette(type='button' data-color='#A78B63' aria-label='Ivory palette' title='Ivory' style='--palette:#A78B63')
+                      button.studio-palette(type='button' data-color='#375534' aria-label='Forest palette' title='Forest' style='--palette:#375534')
+                  .col-sm-6
+                    label.form-label(for='editTypeface') Typography
+                    select#editTypeface.form-select(name='typeface')
+                      option(value='editorial' selected=event.typeface === 'editorial') Editorial serif
+                      option(value='modern' selected=event.typeface === 'modern') Clean modern
+                      option(value='classic' selected=event.typeface === 'classic') Classic serif
+                  .col-sm-6
+                    label.form-label(for='editTextAlignment') Text alignment
+                    select#editTextAlignment.form-select(name='textAlignment')
+                      option(value='left' selected=event.textAlignment === 'left') Left
+                      option(value='center' selected=event.textAlignment === 'center') Center
+                      option(value='right' selected=event.textAlignment === 'right') Right
+                  .col-sm-6
+                    label.form-label(for='editTextScale') Type size #[span#editTextScaleValue= `${event.textScale}%`]
+                    input#editTextScale.form-range(type='range' name='textScale' min='85' max='115' step='1' value=event.textScale)
+                  .col-sm-6
+                    label.form-label(for='editTextPosition') Text position #[span#editTextPositionValue= event.textPosition]
+                    input#editTextPosition.form-range(type='range' name='textPosition' min='-60' max='60' step='1' value=event.textPosition)
+                  .col-sm-6
+                    label.form-label(for='editLetterSpacing') Letter spacing #[span#editLetterSpacingValue= event.letterSpacing]
+                    input#editLetterSpacing.form-range(type='range' name='letterSpacing' min='0' max='8' step='1' value=event.letterSpacing)
+                +typographyControls('edit', event.typographySettings)
+              .mb-3
+                .form-check
+                  input#editRoseCorners.form-check-input(type='checkbox' name='roseCorners' value='true' checked=event.roseCorners)
+                  label.form-check-label(for='editRoseCorners') Add rose flowers to diagonal card corners
+              .mb-3
+                .form-check
+                  input#editDressCodeEnabled.form-check-input(type='checkbox' name='dressCodeEnabled' value='true' checked=Boolean(event.dressCodeColor1 && event.dressCodeColor2))
+                  label.form-check-label(for='editDressCodeEnabled') Add two optional dress-code colours
+                .dress-code-fields(class=event.dressCodeColor1 && event.dressCodeColor2 ? '' : 'd-none' id='editDressCodeFields')
+                  label.form-label(for='editDressCodeColor1') Dress-code colour 1
+                  input#editDressCodeColor1.form-control.form-control-color(type='color' name='dressCodeColor1' value=event.dressCodeColor1 || '#F4A261')
+                  label.form-label(for='editDressCodeColor2') Dress-code colour 2
+                  input#editDressCodeColor2.form-control.form-control-color(type='color' name='dressCodeColor2' value=event.dressCodeColor2 || '#375534')
               .mt-4
                 label.form-label.d-block Choose a card template
                 .template-grid.edit-template-grid
@@ -116,12 +218,55 @@ block content
                       label(for='edit-template-custom')
                         img(src=event.background alt='Current uploaded background' loading='lazy')
                         span Keep uploaded background
+                        small Current background
                   each template in templates
                     .template-option
                       input(type='radio' name='templateId' id=`edit-template-${template.id}` value=template.id checked=event.usesCustomBackground ? false : template.selected required)
                       label(for=`edit-template-${template.id}`)
                         img(src=template.previewUrl alt=`${template.name} card template` loading='lazy')
                         span= template.name
+                        small= `${event.meta.label} · signature stationery`
+              .studio-assets
+                span.section-kicker Personal artwork
+                .mb-3
+                  label.form-label(for='editCustomBackground') Upload a photo or illustration
+                  input#editCustomBackground.form-control(type='file' name='customBackground' accept='image/jpeg,image/png,image/webp')
+                  .form-text JPG, PNG or WebP · up to 8 MB. This replaces the selected template background.
+                .mb-2
+                  label.form-label(for='editPersonalLogo') Add a personal logo
+                  input#editPersonalLogo.form-control(type='file' name='personalLogo' accept='image/jpeg,image/png,image/webp')
+                  .form-text Your logo appears above the invitation text. Up to 8 MB.
+                if event.personalLogoUrl
+                  .form-check.mt-2
+                    input#removePersonalLogo.form-check-input(type='checkbox' name='removePersonalLogo' value='true')
+                    label.form-check-label(for='removePersonalLogo') Remove current logo
+              .studio-preview
+                .studio-preview-heading
+                  span.section-kicker Live preview
+                  span.small.text-muted Guest card
+                .studio-card#studioCard(data-category=event.category style=`--studio-accent:${event.accentColor}`)
+                  img#studioPreviewImage(src=event.background alt='Selected invitation design')
+                  .studio-card-shade
+                  .studio-card-copy
+                    img#studioPreviewLogo(src=event.personalLogoUrl alt='Uploaded logo' class=event.personalLogoUrl ? '' : 'd-none')
+                    span#studioCategory= event.meta.label + ' Invitation'
+                    h3#studioPreviewEvent= event.eventName
+                    p#studioPreviewGraduate(class=event.graduateName ? '' : 'd-none')= event.graduateName
+                    p#studioPreviewYear(class=event.graduationYear ? '' : 'd-none')= event.graduationYear
+                    p#studioPreviewGraduationMessage(class=event.graduationMessage ? '' : 'd-none')= event.graduationMessage
+                    p#studioPreviewGraduationClosing(class=event.graduationClosing ? '' : 'd-none')= event.graduationClosing
+                    p#studioPreviewCouple(class=event.brideName && event.groomName ? '' : 'd-none')= `${event.brideName} & ${event.groomName}`
+                    p#studioPreviewFamily= event.cardLanguage === 'sw' ? event.familyDescriptionSw : event.familyDescriptionEn
+                    p#studioPreviewReception(class=event.receptionDetails ? '' : 'd-none')= event.receptionDetails
+                    p#studioPreviewGuest Your guest's name
+                    span.studio-preview-divider
+                    p#studioPreviewDate= event.when
+                    p#studioPreviewVenue= event.venue
+                    p#studioPreviewVenueAddress(class=event.venueAddress ? '' : 'd-none')= event.venueAddress
+                    p#studioPreviewRsvp(class=event.rsvpDetails ? '' : 'd-none')= event.rsvpDetails
+                    span.studio-preview-qr(aria-label='QR preview placeholder')
+                    small Entry card · QR check-in
+                p.small.text-muted.mt-3.mb-0 The saved design is applied to newly generated guest cards.
             .modal-footer
               button.btn.btn-light(type='button' data-bs-dismiss='modal') Cancel
               button.btn.btn-primary(type='submit')
@@ -141,6 +286,15 @@ block content
               .mb-3
                 label.form-label(for='guestName') Guest name
                 input#guestName.form-control(type='text' name='guestName' maxlength='120' required)
+              .mb-3
+                label.form-label(for='guestHonorific') Title (optional)
+                select#guestHonorific.form-select(name='honorific')
+                  option(value='') No title
+                  option(value='Mr') Mr
+                  option(value='Ms') Ms
+                  option(value='Dr.') Dr.
+                  option(value='Prof.') Prof.
+                  option(value='Mr&Mrs') Mr&Mrs
               .mb-3
                 label.form-label(for='phoneNumber') Phone number
                 input#phoneNumber.form-control(type='tel' name='phoneNumber' placeholder='0712 345 678 or +255712345678' required)
@@ -167,7 +321,8 @@ block content
               button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
             .modal-body
               p.text-muted.small.mb-3
-                | Upload a #[strong .csv] or #[strong .xlsx] file with the columns #[code Name], #[code Phone], #[code CardType] (Single/Double). Phone numbers like 0712345678, 712345678 or +255712345678 are all accepted.
+                | Upload a #[strong .csv] or #[strong .xlsx] file with the columns #[code Name], #[code Phone], #[code CardType] (Single/Double), and optional #[code Title] (Mr, Ms, Dr., Prof., Mr&Mrs).
+                | Phone numbers like 0712345678, 712345678 or +255712345678 are all accepted.
                 |  
                 a(href='/sample-guests.csv' download) Download a sample file
               .alert.alert-danger.d-none#bulkError

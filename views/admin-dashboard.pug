@@ -76,6 +76,16 @@ block content
                   span Joined #[b= account.createdAt]
               .admin-user-details
                 .admin-detail
+                  span.admin-detail-icon: i.bi.bi-shield-check(aria-hidden='true')
+                  .admin-detail-copy
+                    b Sign-up method
+                    strong= account.signupMethod === 'GOOGLE' ? 'Google' : 'Email & password'
+                .admin-detail
+                  span.admin-detail-icon: i.bi.bi-box-arrow-in-right(aria-hidden='true')
+                  .admin-detail-copy
+                    b Last sign-in method
+                    strong= account.lastSignInMethod === 'GOOGLE' ? 'Google' : 'Email & password'
+                .admin-detail
                   span.admin-detail-icon: i.bi.bi-telephone(aria-hidden='true')
                   .admin-detail-copy
                     b Phone
@@ -87,12 +97,22 @@ block content
                   span.admin-detail-icon: i.bi.bi-chat-left-text(aria-hidden='true')
                   .admin-detail-copy
                     b SMS credits
-                    strong= account.smsCredits
+                    strong(data-admin-sms-credits)= account.smsCredits
                 .admin-detail
                   span.admin-detail-icon: i.bi.bi-whatsapp(aria-hidden='true')
                   .admin-detail-copy
                     b WhatsApp credits
-                    strong= account.whatsappCredits
+                    strong(data-admin-whatsapp-credits)= account.whatsappCredits
+              .admin-grant-panel
+                form.admin-package-grant-form(data-user-id=account.id)
+                  label.form-label(for=`grant-package-${account.id}`) Grant a package (no payment)
+                  .admin-grant-controls
+                    select.form-select(id=`grant-package-${account.id}` name='packageCode' required)
+                      option(value='' selected disabled) Choose package
+                      each item in packages
+                        option(value=item.code)= `${item.name} — ${item.credits} SMS + ${item.credits} WhatsApp`
+                    button.btn.btn-sm.btn-outline-primary(type='submit') Grant package
+                  p.admin-grant-result.small.mb-0(role='status' aria-live='polite')
               .admin-events
                 .admin-events-heading
                   div
@@ -114,6 +134,8 @@ block content
                               |  #{event.eventDate}
                             span: i.bi.bi-geo-alt(aria-hidden='true')
                               |  #{event.venue}
+                              if event.venueAddress
+                                |  · #{event.venueAddress}
                           .admin-event-stats
                             span
                               i.bi.bi-people(aria-hidden='true')

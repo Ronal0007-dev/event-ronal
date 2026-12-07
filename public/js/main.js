@@ -41,7 +41,7 @@
       throw new Error('Network error — check your connection and try again.');
     }
     if (res.status === 401) {
-      window.location.href = '/login';
+      window.location.href = $('.admin-console') ? '/admin/login' : '/login';
       throw new Error('Session expired.');
     }
     let data = {};
@@ -72,6 +72,185 @@
     el.classList.toggle('d-none', !message);
   }
 
+  function initPackageStore() {
+    const form = $('#packagePurchaseForm');
+    const history = $('#purchaseHistory');
+    if (!form || !history) return;
+
+    const modal = new bootstrap.Modal($('#packagePurchaseModal'));
+    const errorBox = $('#packagePurchaseError');
+    const notice = $('#purchaseNotice');
+    const phone = $('#purchasePhone');
+    let refreshTimer;
+
+    function showNotice(message, type) {
+      notice.textContent = message;
+      notice.className = `alert purchase-notice-${type}`;
+    }
+
+    async function refreshPurchases() {
+      try {
+        const result = await api('/api/payments');
+        if (!result.purchases.length) {
+          history.innerHTML = '<p class="muted">No package purchases yet.</p>';
+        } else {
+          const labels = {
+            PENDING: 'Waiting for payment',
+            PROCESSING: 'Payment processing',
+            SUCCESS: 'Paid · credits added',
+            FAILED: 'Payment failed',
+            CANCELLED: 'Cancelled',
+            EXPIRED: 'Expired',
+            GRANTED: 'Granted by admin',
+          };
+          history.innerHTML = result.purchases.map((purchase) => {
+            const status = labels[purchase.status] || 'Unknown';
+            const date = new Date(purchase.createdAt).toLocaleString();
+            const credits = `${purchase.smsCredits} SMS + ${purchase.whatsappCredits} WhatsApp credits`;
+            return `<article class="purchase-entry">
+              <div class="purchase-entry-copy">
+                <strong>${esc(purchase.packageName)} · TSh ${Number(purchase.amount).toLocaleString()}</strong>
+                <span class="purchase-entry-meta">${esc(credits)} · ${esc(date)}</span>
+              </div>
+              <span class="purchase-status purchase-status-${esc(purchase.status.toLowerCase())}">${esc(status)}</span>
+            </article>`;
+          }).join('');
+        }
+
+        const credits = await api('/api/credits');
+        const smsBalance = $('[data-credit-value="sms"]');
+        const whatsappBalance = $('[data-credit-value="whatsapp"]');
+        if (smsBalance) smsBalance.textContent = credits.smsCredits;
+        if (whatsappBalance) whatsappBalance.textContent = credits.whatsappCredits;
+
+        if (refreshTimer) clearTimeout(refreshTimer);
+        if (result.purchases.some((purchase) => purchase.status === 'PENDING' || purchase.status === 'PROCESSING')) {
+          refreshTimer = setTimeout(refreshPurchases, 15000);
+        }
+      } catch (error) {
+        history.innerHTML = `<p class="text-danger">${esc(error.message)}</p>`;
+      }
+    }
+
+    $$('[data-buy-package]').forEach((button) => {
+      button.addEventListener('click', () => {
+        showError(errorBox, '');
+        $('#purchasePackageCode').value = button.dataset.buyPackage;
+        $('#purchasePackageName').textContent = button.dataset.packageName;
+        $('#purchasePackageSummary').textContent =
+          `TSh ${Number(button.dataset.packageAmount).toLocaleString()} will add ${button.dataset.packageCredits} SMS and ${button.dataset.packageCredits} WhatsApp credits after payment confirmation.`;
+        modal.show();
+      });
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      showError(errorBox, '');
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const button = $('button[type="submit"]', form);
+      const label = $('[data-purchase-submit-label]', button);
+      const spinner = $('.spinner-border', button);
+      button.disabled = true;
+      spinner.classList.remove('d-none');
+      label.textContent = 'Sending payment request…';
+      try {
+        const result = await api('/api/payments', {
+          method: 'POST',
+          body: { packageCode: $('#purchasePackageCode').value, phone: phone.value.trim() },
+        });
+        modal.hide();
+        showNotice(result.message, 'success');
+        toast(result.message, 'info');
+        await refreshPurchases();
+      } catch (error) {
+        showError(errorBox, error.message);
+      } finally {
+        button.disabled = false;
+        spinner.classList.add('d-none');
+        label.textContent = 'Confirm & request payment';
+      }
+    });
+
+    refreshPurchases();
+  }
+
+  function initAdminPackageGrants() {
+    $$('.admin-package-grant-form').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!form.checkValidity()) {
+          form.reportValidity();
+          return;
+        }
+        const select = $('select[name="packageCode"]', form);
+        const button = $('button[type="submit"]', form);
+        const resultBox = $('.admin-grant-result', form);
+        button.disabled = true;
+        resultBox.textContent = 'Granting credits…';
+        resultBox.classList.remove('text-danger', 'text-success');
+        try {
+          const result = await api(`/api/admin/users/${encodeURIComponent(form.dataset.userId)}/packages`, {
+            method: 'POST',
+            body: { packageCode: select.value },
+          });
+          resultBox.textContent = result.message;
+          resultBox.classList.add('text-success');
+          const sms = form.closest('.admin-user-card').querySelector('[data-admin-sms-credits]');
+          const whatsapp = form.closest('.admin-user-card').querySelector('[data-admin-whatsapp-credits]');
+          if (sms) sms.textContent = result.smsCredits;
+          if (whatsapp) whatsapp.textContent = result.whatsappCredits;
+          select.value = '';
+        } catch (error) {
+          resultBox.textContent = error.message;
+          resultBox.classList.add('text-danger');
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
+  function initContactForm() {
+    const form = $('#contactForm');
+    const notice = $('#contactNotice');
+    const noticeText = $('#contactNoticeText');
+    if (!form || !notice || !noticeText) return;
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const button = $('button[type="submit"]', form);
+      const label = $('[data-contact-submit-label]', button);
+      const spinner = $('.spinner-border', button);
+      button.disabled = true;
+      label.textContent = 'Sending…';
+      spinner.classList.remove('d-none');
+      notice.classList.remove('contact-note-success', 'contact-note-error');
+
+      try {
+        const result = await api('/contact', { method: 'POST', form: new URLSearchParams(new FormData(form)) });
+        noticeText.textContent = result.message;
+        notice.classList.add('contact-note-success');
+        form.reset();
+      } catch (error) {
+        noticeText.textContent = error.message;
+        notice.classList.add('contact-note-error');
+      } finally {
+        button.disabled = false;
+        label.textContent = 'Send message';
+        spinner.classList.add('d-none');
+      }
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   /* DASHBOARD: category cards -> create-event modal                     */
   /* ------------------------------------------------------------------ */
@@ -88,8 +267,18 @@
     const colourInput = $('#accentColor');
     const colourReadout = $('#colorReadout');
     const colourBlock = $('#colourBlock');
+    const dressCodeToggle = $('#dressCodeEnabled');
+    const dressCodeFields = $('#dressCodeFields');
     const swatches = $$('.swatch', colourBlock);
     let previewFrame = 0;
+    $$('[data-typography-control]', form).forEach((control) => {
+      control.addEventListener('input', () => {
+        const sizeLabel = control.closest('.typography-control-card')?.querySelector('.typography-size-value');
+        if (sizeLabel && control.name.endsWith('Size')) sizeLabel.textContent = `${control.value}px`;
+      });
+    });
+
+    dressCodeToggle.addEventListener('change', () => dressCodeFields.classList.toggle('d-none', !dressCodeToggle.checked));
 
     function previewSrc(img) {
       return `${img.dataset.base}?color=${encodeURIComponent(colourInput.value)}`;
@@ -105,6 +294,22 @@
       colourReadout.textContent = hex;
       swatches.forEach((s) => s.classList.toggle('selected', s.dataset.color.toLowerCase() === hex.toLowerCase()));
       refreshPreviews();
+    }
+    function setWeddingFields(category) {
+      const isWedding = category === 'wedding';
+      const isGraduation = category === 'graduation';
+      $('#eventWeddingFields').classList.toggle('d-none', !isWedding);
+      $('#eventNonWeddingFields').classList.toggle('d-none', isWedding || isGraduation);
+      $('#eventGraduationFields').classList.toggle('d-none', !isGraduation);
+      $$('[data-wedding-required]').forEach((input) => { input.required = isWedding; });
+      $$('[data-graduation-required]').forEach((input) => { input.required = isGraduation; });
+      $('#eventName').placeholder = isWedding ? 'e.g. Wedding Celebration' : isGraduation ? 'e.g. Graduation Celebration' : "e.g. Juma & Neema's celebration";
+      if (!form.elements.eventNameFont.dataset.userChosen) {
+        form.elements.eventNameFont.value = isWedding || isGraduation ? 'script' : 'editorial';
+      }
+      if (!form.elements.titleFont.dataset.userChosen) {
+        form.elements.titleFont.value = isGraduation ? 'script' : 'editorial';
+      }
     }
     swatches.forEach((s) => s.addEventListener('click', () => setColour(s.dataset.color)));
     colourInput.addEventListener('input', () => setColour(colourInput.value));
@@ -122,10 +327,17 @@
         }
         grid.innerHTML = list
           .map(
-            (t, i) => `<div class="template-option">
-              <input type="radio" name="templateId" id="tpl-${t.id}" value="${t.id}" ${i === 0 ? 'checked' : ''}>
-              <label for="tpl-${t.id}"><img src="${esc(t.dynamic ? `${t.previewUrl}?color=${encodeURIComponent(colourInput.value)}` : t.previewUrl)}" data-base="${esc(t.previewUrl)}" data-dynamic="${t.dynamic ? 1 : 0}" alt="${esc(t.name)} design" loading="lazy"><span>${esc(t.name)}</span></label>
-            </div>`
+            (t, i) => {
+              const collection = t.category.replace(/-/g, ' ');
+              return `<div class="template-option">
+                <input type="radio" name="templateId" id="tpl-${t.id}" value="${t.id}" ${i === 0 ? 'checked' : ''}>
+                <label for="tpl-${t.id}">
+                  <img src="${esc(t.dynamic ? `${t.previewUrl}?color=${encodeURIComponent(colourInput.value)}` : t.previewUrl)}" data-base="${esc(t.previewUrl)}" data-dynamic="${t.dynamic ? 1 : 0}" alt="${esc(t.name)} invitation design" loading="lazy">
+                  <span>${esc(t.name)}</span>
+                  <small>${esc(collection)} · signature stationery</small>
+                </label>
+              </div>`;
+            }
           )
           .join('');
       } catch (e) {
@@ -145,14 +357,33 @@
       btn.addEventListener('click', () => {
         const category = btn.dataset.category;
         form.reset();
+        delete form.elements.eventNameFont.dataset.userChosen;
+        delete form.elements.titleFont.dataset.userChosen;
+        delete form.elements.graduationYear.dataset.userChosen;
         clearCustom();
         showError(errBox, '');
+        dressCodeFields.classList.toggle('d-none', !dressCodeToggle.checked);
         $('#category').value = category;
+        setWeddingFields(category);
         setColour(btn.dataset.color || '#e4572e');
-        $('#modalCategoryLabel').textContent = `${btn.dataset.label} event`;
+        $('#modalCategoryLabel').textContent = btn.dataset.label;
         loadTemplates(category);
         modal.show();
       });
+    });
+    form.elements.eventNameFont.addEventListener('change', () => {
+      form.elements.eventNameFont.dataset.userChosen = 'true';
+    });
+    form.elements.titleFont.addEventListener('change', () => {
+      form.elements.titleFont.dataset.userChosen = 'true';
+    });
+    $('#eventDate').addEventListener('change', (event) => {
+      if ($('#category').value === 'graduation' && !form.elements.graduationYear.dataset.userChosen && event.target.value) {
+        form.elements.graduationYear.value = event.target.value.slice(0, 4);
+      }
+    });
+    form.elements.graduationYear.addEventListener('input', () => {
+      form.elements.graduationYear.dataset.userChosen = 'true';
     });
 
     fileInput.addEventListener('change', () => {
@@ -344,7 +575,7 @@
       try {
         await api(`${base}/guests`, {
           method: 'POST',
-          body: { guestName: fd.get('guestName'), phoneNumber: fd.get('phoneNumber'), cardType: fd.get('cardType') },
+          body: { guestName: fd.get('guestName'), honorific: fd.get('honorific'), phoneNumber: fd.get('phoneNumber'), cardType: fd.get('cardType') },
         });
         toast('Guest added and card created.');
         guestForm.reset();
@@ -475,6 +706,166 @@
 
     /* ---- edit and delete event ---- */
     const editEventForm = $('#editEventForm');
+    const editDressCodeToggle = $('#editDressCodeEnabled');
+    let studioBackgroundObjectUrl = null;
+    let studioLogoObjectUrl = null;
+    const studioPreviewImage = $('#studioPreviewImage');
+    const studioPreviewLogo = $('#studioPreviewLogo');
+    const storedLogoUrl = studioPreviewLogo.getAttribute('src');
+    const updateStudioPreview = () => {
+      const read = (name) => String(editEventForm.elements[name]?.value || '').trim();
+      const eventName = read('eventName');
+      const brideName = read('brideName');
+      const groomName = read('groomName');
+      const hostFamily = read('hostFamily');
+      const graduateName = read('graduateName');
+      const graduationYear = read('graduationYear');
+      const graduationMessage = read('graduationMessage');
+      const graduationClosing = read('graduationClosing');
+      const reception = read('receptionDetails');
+      const rsvp = read('rsvpDetails');
+      const venue = read('venue');
+      const venueAddress = read('venueAddress');
+      const cardLanguage = read('cardLanguage');
+      const familyDescription = read(cardLanguage === 'sw' ? 'familyDescriptionSw' : 'familyDescriptionEn');
+      const dateValue = read('eventDate');
+      const date = dateValue ? new Date(dateValue) : null;
+      const categoryLabels = {
+        birthday: ['Birthday', 'Siku ya kuzaliwa'],
+        wedding: ['Wedding', 'Harusi'],
+        anniversary: ['Anniversary', 'Kumbukizi'],
+        engagement: ['Engagement', 'Uchumba'],
+        'baby-shower': ['Baby shower', 'Baby shower'],
+        'bridal-shower': ['Bridal shower', 'Kitchen party'],
+        'retirement-farewell': ['Retirement & farewell', 'Kustaafu & kuaga'],
+        graduation: ['Graduation', 'Mahafali'],
+        'send-off': ['Send-off', 'Send-off'],
+        confirmation: ['Confirmation', 'Kipaimara'],
+      };
+      const categoryLabel = categoryLabels[$('#studioCard').dataset.category] || ['Event', 'Tukio'];
+      $('#studioCategory').textContent = `${categoryLabel[cardLanguage === 'sw' ? 1 : 0]} ${cardLanguage === 'sw' ? ' · Mwaliko' : 'Invitation'}`;
+      $('#studioPreviewEvent').textContent = eventName || 'Your celebration';
+      $('#studioPreviewGraduate').textContent = graduateName;
+      $('#studioPreviewGraduate').classList.toggle('d-none', !graduateName);
+      $('#studioPreviewYear').textContent = graduationYear;
+      $('#studioPreviewYear').classList.toggle('d-none', !graduationYear);
+      $('#studioPreviewGraduationMessage').textContent = graduationMessage;
+      $('#studioPreviewGraduationMessage').classList.toggle('d-none', !graduationMessage);
+      $('#studioPreviewGraduationClosing').textContent = graduationClosing;
+      $('#studioPreviewGraduationClosing').classList.toggle('d-none', !graduationClosing);
+      $('#studioPreviewCouple').textContent = brideName && groomName ? `${brideName} & ${groomName}` : '';
+      $('#studioPreviewCouple').classList.toggle('d-none', !(brideName && groomName));
+      const invitationWording = hostFamily || familyDescription;
+      $('#studioPreviewFamily').textContent = invitationWording;
+      $('#studioPreviewFamily').classList.toggle('d-none', !invitationWording);
+      $('#studioPreviewReception').textContent = reception;
+      $('#studioPreviewReception').classList.toggle('d-none', !reception);
+      $('#studioPreviewVenue').textContent = venue || 'Your venue';
+      $('#studioPreviewVenueAddress').textContent = venueAddress;
+      $('#studioPreviewVenueAddress').classList.toggle('d-none', !venueAddress);
+      $('#studioPreviewRsvp').textContent = rsvp;
+      $('#studioPreviewRsvp').classList.toggle('d-none', !rsvp);
+      $('#studioPreviewDate').textContent = date && !Number.isNaN(date.getTime())
+        ? date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+        : 'Date and time';
+      const accent = read('accentColor') || '#375534';
+      $('#studioCard').style.setProperty('--studio-accent', accent);
+      editEventForm.querySelectorAll('.template-option img').forEach((image) => {
+        const previewUrl = new URL(image.dataset.previewUrl || image.src, window.location.origin);
+        if (previewUrl.pathname.startsWith('/template-preview/')) previewUrl.searchParams.set('color', accent);
+        image.src = previewUrl.toString();
+      });
+      const alignment = read('textAlignment') || 'center';
+      const scale = Number(read('textScale')) || 100;
+      const position = Number(read('textPosition')) || 0;
+      const spacing = Number(read('letterSpacing')) || 0;
+      const copy = $('.studio-card-copy');
+      copy.style.textAlign = alignment;
+      copy.style.transform = `translateY(${position / 8}px)`;
+      copy.style.letterSpacing = `${spacing / 100}em`;
+      copy.style.setProperty('--studio-scale', String(scale / 100));
+      const typeface = read('typeface');
+      copy.style.fontFamily = typeface === 'modern' ? 'Arial, sans-serif' : typeface === 'classic' ? "'Times New Roman', Georgia, serif" : 'Georgia, serif';
+      const typographyFont = (key) => ({
+        editorial: 'Georgia, serif',
+        modern: 'Arial, sans-serif',
+        classic: "'Times New Roman', Georgia, serif",
+        script: "'Allura', cursive",
+      }[read(`${key}Font`)] || 'Georgia, serif');
+      const applyTypography = (selector, key) => {
+        const element = $(selector);
+        const weight = read(`${key}Weight`);
+        const format = read(`${key}Format`);
+        const size = Number(read(`${key}Size`));
+        if (!element || !size) return;
+        element.style.fontFamily = typographyFont(key);
+        element.style.fontSize = `${size * ($('#studioCard').clientWidth / 1080)}px`;
+        element.style.fontWeight = weight.includes('bold') ? '700' : '400';
+        element.style.fontStyle = weight.includes('italic') ? 'italic' : 'normal';
+        element.style.textTransform = format === 'uppercase' ? 'uppercase' : format === 'title-case' ? 'capitalize' : 'none';
+      };
+      applyTypography('#studioCategory', 'title');
+      applyTypography('#studioPreviewEvent', 'eventName');
+      applyTypography('#studioPreviewCouple', 'eventName');
+      applyTypography('#studioPreviewGraduate', 'eventName');
+      applyTypography('#studioPreviewYear', 'title');
+      applyTypography('#studioPreviewGraduationMessage', 'details');
+      applyTypography('#studioPreviewGraduationClosing', 'details');
+      ['#studioPreviewFamily', '#studioPreviewReception', '#studioPreviewGuest', '#studioPreviewDate', '#studioPreviewVenue', '#studioPreviewVenueAddress', '#studioPreviewRsvp'].forEach((selector) => {
+        applyTypography(selector, 'details');
+      });
+      const logoUrl = studioLogoObjectUrl || (storedLogoUrl && !$('#removePersonalLogo')?.checked ? storedLogoUrl : null);
+      studioPreviewLogo.classList.toggle('d-none', !logoUrl);
+      if (logoUrl) studioPreviewLogo.src = logoUrl;
+      $('#editTextScaleValue').textContent = `${scale}%`;
+      $('#editTextPositionValue').textContent = String(position);
+      $('#editLetterSpacingValue').textContent = String(spacing);
+      const selectedTemplate = editEventForm.querySelector('input[name="templateId"]:checked');
+      if (studioBackgroundObjectUrl) {
+        studioPreviewImage.src = studioBackgroundObjectUrl;
+      } else if (selectedTemplate && selectedTemplate.value !== 'custom') {
+        const templateImage = selectedTemplate.nextElementSibling?.querySelector('img');
+        if (templateImage) {
+          studioPreviewImage.src = templateImage.src;
+        }
+      }
+    };
+    editEventForm.addEventListener('input', updateStudioPreview);
+    editEventForm.addEventListener('change', updateStudioPreview);
+    $$('[data-typography-control]', editEventForm).forEach((control) => {
+      control.addEventListener('input', () => {
+        const sizeLabel = control.closest('.typography-control-card')?.querySelector('.typography-size-value');
+        if (sizeLabel && control.name.endsWith('Size')) sizeLabel.textContent = `${control.value}px`;
+      });
+    });
+    editEventForm.querySelectorAll('.template-option img').forEach((image) => {
+      image.dataset.previewUrl = image.src;
+    });
+    $('#editCustomBackground').addEventListener('change', (event) => {
+      if (studioBackgroundObjectUrl) URL.revokeObjectURL(studioBackgroundObjectUrl);
+      const file = event.target.files[0];
+      studioBackgroundObjectUrl = file ? URL.createObjectURL(file) : null;
+      updateStudioPreview();
+    });
+    $('#editPersonalLogo').addEventListener('change', (event) => {
+      if (studioLogoObjectUrl) URL.revokeObjectURL(studioLogoObjectUrl);
+      const file = event.target.files[0];
+      studioLogoObjectUrl = file ? URL.createObjectURL(file) : null;
+      studioPreviewLogo.classList.toggle('d-none', !studioLogoObjectUrl);
+      if (studioLogoObjectUrl) studioPreviewLogo.src = studioLogoObjectUrl;
+    });
+    $$('.studio-palette').forEach((button) => {
+      button.addEventListener('click', () => {
+        $('#editAccentColor').value = button.dataset.color;
+        updateStudioPreview();
+      });
+    });
+    updateStudioPreview();
+    if (editDressCodeToggle) {
+      editDressCodeToggle.addEventListener('change', () =>
+        $('#editDressCodeFields').classList.toggle('d-none', !editDressCodeToggle.checked)
+      );
+    }
     editEventForm.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const error = $('#editEventError');
@@ -488,14 +879,9 @@
       try {
         const result = await api(base, {
           method: 'PATCH',
-          body: {
-            eventName: formData.get('eventName'),
-            eventDate: formData.get('eventDate'),
-            venue: formData.get('venue'),
-            mapsLink: formData.get('mapsLink'),
-            templateId: formData.get('templateId'),
-          },
+          form: formData,
         });
+
         toast(result.message);
         window.location.reload();
       } catch (e) {
@@ -791,5 +1177,8 @@
     if ($('#eventModal')) initDashboard();
     if ($('#eventPage')) initEventPage();
     if ($('#scannerPage')) initScanner();
+    initPackageStore();
+    initAdminPackageGrants();
+    initContactForm();
   });
 })();

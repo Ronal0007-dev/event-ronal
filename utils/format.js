@@ -18,6 +18,11 @@ function formatEventTime(date) {
   );
 }
 
+function formatEventYear(date) {
+  if (!date) return '';
+  return new Intl.DateTimeFormat('en', { timeZone: TZ, year: 'numeric' }).format(new Date(date));
+}
+
 function formatDateTime(date) {
   if (!date) return '';
   return `${formatEventDate(date)}, ${formatEventTime(date)}`;
@@ -63,4 +68,4 @@ function formatLocalEatInput(date) {
   return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
 }
 
-module.exports = { formatEventDate, formatEventTime, formatDateTime, formatShortDateTime, parseLocalEat, formatLocalEatInput };
+module.exports = { formatEventDate, formatEventTime, formatEventYear, formatDateTime, formatShortDateTime, parseLocalEat, formatLocalEatInput };

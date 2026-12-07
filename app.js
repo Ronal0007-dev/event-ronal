@@ -14,9 +14,21 @@ const { sequelize } = require('./models');
 const { seedTemplates } = require('./scripts/seedTemplates');
 const webRoutes = require('./routes/webRoutes');
 const apiRoutes = require('./routes/apiRoutes');
+const paymentController = require('./controllers/paymentController');
+const authController = require('./controllers/authController');
+const { startMessageWorker, stopMessageWorker } = require('./services/messageQueueService');
 
 const isProd = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3000;
+const objectStorageImageOrigins = [process.env.OBJECT_STORAGE_PUBLIC_URL, process.env.OBJECT_STORAGE_ENDPOINT]
+  .filter(Boolean)
+  .flatMap((value) => {
+    try {
+      return [new URL(value).origin];
+    } catch (_) {
+      return [];
+    }
+  });
 
 if (isProd && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
   console.error('SESSION_SECRET must be set to a random string of 32+ characters in production.');
@@ -43,7 +55,7 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         fontSrc: ["'self'", 'data:'],
-        imgSrc: ["'self'", 'data:', 'blob:'],
+        imgSrc: ["'self'", 'data:', 'blob:', ...new Set(objectStorageImageOrigins)],
         mediaSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
@@ -71,6 +83,7 @@ if (process.env.NODE_ENV !== 'test') {
     })
   );
 }
+app.post('/webhooks/splashpay', express.raw({ type: 'application/json', limit: '32kb' }), paymentController.handleWebhook);
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(express.json({ limit: '100kb' }));
 
@@ -99,10 +112,13 @@ app.use(
   })
 );
 
+app.post('/webhooks/splashpay', express.raw({ type: 'application/json', limit: '32kb' }), paymentController.handleWebhook);
+
 // Template locals
 app.use((req, res, next) => {
   res.locals.currentUserId = req.session?.userId || null;
   res.locals.adminAuthenticated = Boolean(req.session?.adminAuthenticated);
+  res.locals.googleAuthEnabled = authController.googleAuthEnabled();
   res.locals.layoutMode = 'app';
   next();
 });
@@ -138,9 +154,14 @@ async function start() {
   await sequelize.sync(); // creates missing tables; use { alter: true } deliberately when you change models
   await sessionStore.sync();
   await seedTemplates({ silent: true });
+  startMessageWorker();
   const server = app.listen(PORT, () => console.log(`Event Invite running on http://localhost:${PORT} (${isProd ? 'production' : 'development'})`));
 
-  const shutdown = () => server.close(() => sequelize.close().then(() => process.exit(0)));
+  const shutdown = () => server.close(async () => {
+    await stopMessageWorker();
+    await sequelize.close();
+    process.exit(0);
+  });
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
   return server;

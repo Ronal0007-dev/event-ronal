@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs/promises');
 const path = require('path');
-const { Guest } = require('../models');
+const { Guest, MessageJob } = require('../models');
 const { deleteCardFile } = require('./cardGeneratorService');
 
 async function removeCustomBackground(backgroundUrl) {
@@ -17,6 +17,8 @@ async function deleteEvent(event) {
   const guests = await Guest.findAll({ where: { eventId: event.id }, attributes: ['generatedCardUrl'] });
   await Promise.all(guests.map((guest) => deleteCardFile(guest.generatedCardUrl)));
   await removeCustomBackground(event.customBackgroundUrl);
+  await removeCustomBackground(event.personalLogoUrl);
+  await MessageJob.destroy({ where: { eventId: event.id } });
   await event.destroy();
 }
 

@@ -3,29 +3,33 @@ const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { parse: parseCsv } = require('csv-parse/sync');
 const ExcelJS = require('exceljs');
-const { sequelize, User, Guest, DeliveryLog } = require('../models');
+const { sequelize, User, Guest, DeliveryLog, MessageJob } = require('../models');
 const { normalizeTzPhone } = require('../utils/phone');
 const { formatShortDateTime } = require('../utils/format');
-const { generateCard, deleteCardFile, cardPageUrl } = require('../services/cardGeneratorService');
-const notifier = require('../services/notificationService');
+const { generateCard, deleteCardFile, cardPageUrl, resolveCardUrl } = require('../services/cardGeneratorService');
+const { ensureGuestCard, isCurrentCard } = require('../services/guestCardService');
+const { enqueueMessage, eventHasPendingJobs } = require('../services/messageQueueService');
+const objectStorage = require('../services/objectStorageService');
+const { sanitizeText } = require('../utils/sanitizeInput');
 
 const MAX_BULK_ROWS = 2000;
 const CARD_TYPES = ['Single', 'Double'];
+const HONORIFICS = ['Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs'];
 
 /* in-memory guards so a long job is never started twice for the same event (single-process deployment) */
 const runningCardJobs = new Set();
-const runningSendJobs = new Set();
-exports.isEventBusy = (eventId) => runningCardJobs.has(eventId) || runningSendJobs.has(eventId);
+exports.isEventBusy = async (eventId) => runningCardJobs.has(eventId) || eventHasPendingJobs(eventId);
 
 const newToken = () => crypto.randomUUID();
 
-function serializeGuest(g) {
+async function serializeGuest(g) {
   return {
     id: g.id,
     guestName: g.guestName,
+    honorific: g.honorific,
     phoneNumber: g.phoneNumber,
     cardType: g.cardType,
-    cardUrl: g.generatedCardUrl,
+    cardUrl: await resolveCardUrl(g.generatedCardUrl),
     publicLink: cardPageUrl(g.qrToken),
     smsStatus: g.smsStatus,
     whatsappStatus: g.whatsappStatus,
@@ -49,44 +53,48 @@ async function mapLimit(items, limit, worker) {
   await Promise.all(runners);
 }
 
-async function ensureCard(guest, event) {
-  if (guest.generatedCardUrl?.endsWith('-v2.jpg')) return guest.generatedCardUrl;
-  await deleteCardFile(guest.generatedCardUrl);
-  const url = await generateCard({ guest, event, template: event.template });
-  await guest.update({ generatedCardUrl: url });
-  return url;
-}
-
 /* ------------------------------ list / add / delete ------------------------------ */
 
 exports.list = async (req, res) => {
   const guests = await Guest.findAll({ where: { eventId: req.event.id }, order: [['guestName', 'ASC']] });
-  const busy = { cards: runningCardJobs.has(req.event.id), sending: runningSendJobs.has(req.event.id) };
-  res.json({ ok: true, guests: guests.map(serializeGuest), busy });
+  if (guests.some((guest) => !isCurrentCard(guest.generatedCardUrl))) startCardJob(req.event, false);
+  const [sending, serializedGuests] = await Promise.all([
+    eventHasPendingJobs(req.event.id),
+    Promise.all(guests.map(serializeGuest)),
+  ]);
+  const busy = { cards: runningCardJobs.has(req.event.id), sending };
+  res.json({ ok: true, guests: serializedGuests, busy });
 };
 
 exports.add = async (req, res) => {
-  const guestName = String(req.body.guestName || '').trim().replace(/\s+/g, ' ');
-  const phoneNumber = normalizeTzPhone(req.body.phoneNumber);
-  const cardType = normalizeCardType(req.body.cardType);
+  const guestName = sanitizeText(req.body.guestName);
+  const honorific = sanitizeText(req.body.honorific);
+  const phoneNumber = normalizeTzPhone(sanitizeText(req.body.phoneNumber));
+  const cardType = normalizeCardType(sanitizeText(req.body.cardType));
 
   if (guestName.length < 2 || guestName.length > 120) return res.status(422).json({ ok: false, message: 'Guest name must be 2–120 characters.' });
+  if (honorific && !HONORIFICS.includes(honorific)) return res.status(422).json({ ok: false, message: 'Choose a valid guest title.' });
   if (!phoneNumber) return res.status(422).json({ ok: false, message: 'Enter a valid Tanzanian mobile number, e.g. 0712 345 678 or +255712345678.' });
   if (!cardType) return res.status(422).json({ ok: false, message: 'Card type must be Single or Double.' });
 
-  const guest = await Guest.create({ eventId: req.event.id, guestName, phoneNumber, cardType, qrToken: newToken() });
+  const guest = await Guest.create({ eventId: req.event.id, guestName, honorific: honorific || null, phoneNumber, cardType, qrToken: newToken() });
   try {
-    await ensureCard(guest, req.event);
+    await ensureGuestCard(guest, req.event);
   } catch (err) {
     console.error('[cards] generation failed for new guest:', err.message);
   }
-  res.status(201).json({ ok: true, guest: serializeGuest(guest) });
+  res.status(201).json({ ok: true, guest: await serializeGuest(guest) });
 };
 
 exports.remove = async (req, res) => {
   const guest = await Guest.findOne({ where: { id: Number(req.params.guestId), eventId: req.event.id } });
   if (!guest) return res.status(404).json({ ok: false, message: 'Guest not found.' });
+  const activeJobs = await MessageJob.count({
+    where: { guestId: guest.id, status: { [Op.in]: ['QUEUED', 'PROCESSING'] } },
+  });
+  if (activeJobs) return res.status(409).json({ ok: false, message: 'Wait for queued messages to finish before removing this guest.' });
   await deleteCardFile(guest.generatedCardUrl);
+  await MessageJob.destroy({ where: { guestId: guest.id } });
   await guest.destroy();
   res.json({ ok: true });
 };
@@ -96,6 +104,7 @@ exports.remove = async (req, res) => {
 const HEADER_ALIASES = {
   name: 'guestName', guestname: 'guestName', fullname: 'guestName', jina: 'guestName',
   phone: 'phoneNumber', phonenumber: 'phoneNumber', mobile: 'phoneNumber', number: 'phoneNumber', simu: 'phoneNumber', tel: 'phoneNumber',
+  title: 'honorific', honorific: 'honorific',
   cardtype: 'cardType', card: 'cardType', type: 'cardType',
 };
 
@@ -145,16 +154,19 @@ exports.bulkUpload = async (req, res) => {
   const seen = new Set();
   rows.forEach((row, idx) => {
     const line = idx + 2; // +1 header, +1 for 1-based
-    const guestName = String(row.guestName || '').trim().replace(/\s+/g, ' ');
-    const phoneNumber = normalizeTzPhone(row.phoneNumber);
-    const cardType = normalizeCardType(row.cardType);
+    const guestName = sanitizeText(row.guestName);
+    const honorific = sanitizeText(row.honorific);
+    const phoneNumber = normalizeTzPhone(sanitizeText(row.phoneNumber));
+    const cardType = normalizeCardType(sanitizeText(row.cardType));
     if (guestName.length < 2) return errors.push({ line, reason: 'Missing guest name' });
+    if (honorific && !HONORIFICS.includes(honorific)) return errors.push({ line, reason: `Title must be one of ${HONORIFICS.join(', ')}` });
     if (!phoneNumber) return errors.push({ line, reason: `Invalid phone number "${row.phoneNumber || ''}"` });
     if (!cardType) return errors.push({ line, reason: `Card type must be Single or Double (got "${row.cardType}")` });
-    const key = `${guestName.toLowerCase()}|${phoneNumber}`;
+    const safeGuestName = guestName.slice(0, 120);
+    const key = `${safeGuestName.toLowerCase()}|${phoneNumber}`;
     if (seen.has(key)) return errors.push({ line, reason: 'Duplicate of an earlier row' });
     seen.add(key);
-    valid.push({ eventId: req.event.id, guestName: guestName.slice(0, 120), phoneNumber, cardType, qrToken: newToken() });
+    valid.push({ eventId: req.event.id, guestName: safeGuestName, honorific: honorific || null, phoneNumber, cardType, qrToken: newToken() });
   });
 
   if (valid.length) await Guest.bulkCreate(valid);
@@ -174,18 +186,33 @@ function startCardJob(event, force) {
     try {
       const where = { eventId: event.id };
       if (!force) {
-        where[Op.or] = [{ generatedCardUrl: null }, { generatedCardUrl: { [Op.notLike]: '%-v2.jpg' } }];
+        where[Op.or] = [
+          { generatedCardUrl: null },
+          { generatedCardUrl: { [Op.notLike]: '%-v22-%.jpg' } },
+          objectStorage.isEnabled()
+            ? { generatedCardUrl: { [Op.notLike]: 's3://%' } }
+            : { generatedCardUrl: { [Op.like]: 's3://%' } },
+        ];
       }
       const guests = await Guest.findAll({ where });
+      const owner = await User.findByPk(event.userId, { attributes: ['invitationContactName', 'invitationContactPhone'] });
+      if (!owner) throw new Error(`Account ${event.userId} was not found while generating invitation cards.`);
+      const contact = {
+        invitationContactName: owner.invitationContactName,
+        invitationContactPhone: owner.invitationContactPhone,
+      };
       await mapLimit(guests, 4, async (guest) => {
         try {
-          await deleteCardFile(guest.generatedCardUrl);
-          const url = await generateCard({ guest, event, template: event.template });
+          const oldCardUrl = guest.generatedCardUrl;
+          const url = await generateCard({ guest, event, template: event.template, contact });
           await guest.update({ generatedCardUrl: url });
+          if (oldCardUrl && oldCardUrl !== url) await deleteCardFile(oldCardUrl);
         } catch (err) {
           console.error(`[cards] guest ${guest.id} failed:`, err.message);
         }
       });
+    } catch (err) {
+      console.error(`[cards] event ${event.id} card job failed:`, err.message);
     } finally {
       runningCardJobs.delete(event.id);
     }
@@ -201,57 +228,46 @@ exports.generateCards = async (req, res) => {
 
 /* ------------------------------ sending invitations ------------------------------ */
 
-async function reserveCredit(userId, channel) {
-  const column = channel === 'SMS' ? 'smsCredits' : 'whatsappCredits';
-  const [affected] = await User.update({ [column]: sequelize.literal(`${column} - 1`) }, { where: { id: userId, [column]: { [Op.gte]: 1 } } });
-  return affected === 1;
-}
+class InsufficientCreditsError extends Error {}
+class QueueConflictError extends Error {}
 
-async function refundCredit(userId, channel) {
-  const column = channel === 'SMS' ? 'smsCredits' : 'whatsappCredits';
-  await User.update({ [column]: sequelize.literal(`${column} + 1`) }, { where: { id: userId } });
-}
+async function enqueueBatch(event, jobs) {
+  await sequelize.transaction(async (transaction) => {
+    const user = await User.findByPk(event.userId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user) throw new Error('The event owner account could not be found.');
+    if (await eventHasPendingJobs(event.id, transaction)) throw new QueueConflictError('Messages are already queued or being sent for this event.');
 
-async function deliver(channel, guest, event, userId) {
-  const statusField = channel === 'SMS' ? 'smsStatus' : 'whatsappStatus';
-  const log = await DeliveryLog.create({
-    guestId: guest.id,
-    eventId: event.id,
-    channel,
-    provider: notifier.providerName(channel),
-    status: 'PENDING',
+    const needSms = jobs.filter((job) => job.channel === 'SMS').length;
+    const needWa = jobs.filter((job) => job.channel === 'WHATSAPP').length;
+    if (needSms > user.smsCredits) throw new InsufficientCreditsError(`Not enough SMS credits: need ${needSms}, you have ${user.smsCredits}.`);
+    if (needWa > user.whatsappCredits) throw new InsufficientCreditsError(`Not enough WhatsApp credits: need ${needWa}, you have ${user.whatsappCredits}.`);
+
+    await user.update({
+      smsCredits: user.smsCredits - needSms,
+      whatsappCredits: user.whatsappCredits - needWa,
+    }, { transaction });
+
+    const smsGuestIds = [...new Set(jobs.filter((job) => job.channel === 'SMS').map((job) => job.guest.id))];
+    const waGuestIds = [...new Set(jobs.filter((job) => job.channel === 'WHATSAPP').map((job) => job.guest.id))];
+    if (smsGuestIds.length) {
+      await Guest.update({ smsStatus: 'PENDING' }, { where: { eventId: event.id, id: { [Op.in]: smsGuestIds } }, transaction });
+    }
+    if (waGuestIds.length) {
+      await Guest.update({ whatsappStatus: 'PENDING' }, { where: { eventId: event.id, id: { [Op.in]: waGuestIds } }, transaction });
+    }
+
+    for (const job of jobs) {
+      await enqueueMessage({ ...job, event, transaction });
+    }
   });
-
-  if (!(await reserveCredit(userId, channel))) {
-    await log.update({ status: 'FAILED', providerResponse: JSON.stringify({ error: 'Insufficient credits' }) });
-    await guest.update({ [statusField]: 'FAILED' });
-    return false;
-  }
-
-  let result;
-  try {
-    if (channel === 'WHATSAPP') await ensureCard(guest, event);
-    result = await notifier.send(channel, guest, event);
-  } catch (err) {
-    result = { ok: false, response: { error: err.message } };
-  }
-
-  if (!result.ok) await refundCredit(userId, channel);
-  await log.update({
-    status: result.ok ? 'SENT' : 'FAILED',
-    providerResponse: JSON.stringify(result.response ?? null).slice(0, 5000),
-    sentAt: result.ok ? new Date() : null,
-  });
-  await guest.update({ [statusField]: result.ok ? 'SENT' : 'FAILED' });
-  return result.ok;
 }
 
 exports.sendInvitations = async (req, res) => {
   const event = req.event;
-  const channelChoice = String(req.body.channel || '').toUpperCase();
+  const channelChoice = sanitizeText(req.body.channel).toUpperCase();
   const channels = channelChoice === 'BOTH' ? ['SMS', 'WHATSAPP'] : ['SMS', 'WHATSAPP'].includes(channelChoice) ? [channelChoice] : null;
   if (!channels) return res.status(422).json({ ok: false, message: 'Choose SMS, WhatsApp or Both.' });
-  if (runningSendJobs.has(event.id)) return res.status(409).json({ ok: false, message: 'Invitations are already being sent for this event.' });
+  if (await eventHasPendingJobs(event.id)) return res.status(409).json({ ok: false, message: 'Invitations are already queued or being sent for this event.' });
 
   const resendAll = req.body.scope === 'all';
   const guestIds = Array.isArray(req.body.guestIds) ? req.body.guestIds.map(Number).filter(Number.isInteger) : null;
@@ -264,76 +280,32 @@ exports.sendInvitations = async (req, res) => {
   for (const guest of guests) {
     for (const channel of channels) {
       const current = channel === 'SMS' ? guest.smsStatus : guest.whatsappStatus;
-      if (resendAll || current !== 'SENT') jobs.push({ guest, channel });
+      if (current !== 'PENDING' && (resendAll || current !== 'SENT')) jobs.push({ guest, channel, kind: 'INVITATION' });
     }
   }
   if (!jobs.length) return res.json({ ok: true, queued: 0, message: 'Nothing to send — everyone has already received this invitation.' });
 
-  // Pre-flight credit check so the organiser gets a clear message instead of a wall of FAILED rows
-  const user = await User.findByPk(event.userId);
-  const needSms = jobs.filter((j) => j.channel === 'SMS').length;
-  const needWa = jobs.filter((j) => j.channel === 'WHATSAPP').length;
-  if (needSms > user.smsCredits) return res.status(402).json({ ok: false, message: `Not enough SMS credits: need ${needSms}, you have ${user.smsCredits}.` });
-  if (needWa > user.whatsappCredits) return res.status(402).json({ ok: false, message: `Not enough WhatsApp credits: need ${needWa}, you have ${user.whatsappCredits}.` });
-
-  // Mark as PENDING immediately so the UI reflects the queue
-  await Promise.all(jobs.map(({ guest, channel }) => guest.update({ [channel === 'SMS' ? 'smsStatus' : 'whatsappStatus']: 'PENDING' })));
-
-  runningSendJobs.add(event.id);
-  (async () => {
-    try {
-      // Per guest, SMS and WhatsApp go out simultaneously; guests are processed with limited concurrency.
-      const byGuest = new Map();
-      jobs.forEach((j) => byGuest.set(j.guest.id, [...(byGuest.get(j.guest.id) || []), j]));
-      await mapLimit([...byGuest.values()], 3, (guestJobs) =>
-      Promise.all(guestJobs.map((j) => deliver(j.channel, j.guest, event, event.userId).catch((e) => console.error('[send]', e.message))))
-      );
-    } finally {
-      runningSendJobs.delete(event.id);
-    }
-  })();
+  try {
+    await enqueueBatch(event, jobs);
+  } catch (error) {
+    if (error instanceof InsufficientCreditsError) return res.status(402).json({ ok: false, message: error.message });
+    if (error instanceof QueueConflictError) return res.status(409).json({ ok: false, message: error.message });
+    throw error;
+  }
 
   res.status(202).json({ ok: true, queued: jobs.length, message: `Sending ${jobs.length} message${jobs.length === 1 ? '' : 's'}…` });
 };
 
-async function deliverThankYou(channel, guest, event, userId, message) {
-  const log = await DeliveryLog.create({
-    guestId: guest.id,
-    eventId: event.id,
-    channel,
-    provider: notifier.providerName(channel),
-    status: 'PENDING',
-    providerResponse: JSON.stringify({ purpose: 'THANK_YOU' }),
-  });
-
-  if (!(await reserveCredit(userId, channel))) {
-    await log.update({ status: 'FAILED', providerResponse: JSON.stringify({ purpose: 'THANK_YOU', error: 'Insufficient credits' }) });
-    return false;
-  }
-
-  const personalizedMessage = message
-    .replace(/\{\{name\}\}/gi, guest.guestName)
-    .replace(/\{\{event\}\}/gi, event.eventName);
-  const result = await notifier.sendText(channel, guest.phoneNumber, personalizedMessage);
-  if (!result.ok) await refundCredit(userId, channel);
-  await log.update({
-    status: result.ok ? 'SENT' : 'FAILED',
-    providerResponse: JSON.stringify({ purpose: 'THANK_YOU', result: result.response ?? null }).slice(0, 5000),
-    sentAt: result.ok ? new Date() : null,
-  });
-  return result.ok;
-}
-
 exports.sendThankYou = async (req, res) => {
   const event = req.event;
-  const channelChoice = String(req.body.channel || '').toUpperCase();
+  const channelChoice = sanitizeText(req.body.channel).toUpperCase();
   const channels = channelChoice === 'BOTH' ? ['SMS', 'WHATSAPP'] : ['SMS', 'WHATSAPP'].includes(channelChoice) ? [channelChoice] : null;
-  const message = String(req.body.message || '').trim();
+  const message = sanitizeText(req.body.message, { multiline: true });
   if (!channels) return res.status(422).json({ ok: false, message: 'Choose SMS, WhatsApp or Both.' });
   if (!message || message.length > 1000) {
     return res.status(422).json({ ok: false, message: 'Enter a thank-you message between 1 and 1000 characters.' });
   }
-  if (runningSendJobs.has(event.id)) return res.status(409).json({ ok: false, message: 'Messages are already being sent for this event.' });
+  if (await eventHasPendingJobs(event.id)) return res.status(409).json({ ok: false, message: 'Messages are already queued or being sent for this event.' });
 
   const guests = await Guest.findAll({
     where: { eventId: event.id, attendanceStatus: 'ATTENDED' },
@@ -341,32 +313,22 @@ exports.sendThankYou = async (req, res) => {
   });
   if (!guests.length) return res.status(409).json({ ok: false, message: 'No guests have checked in to this event yet.' });
 
-  const userId = event.userId;
-  const user = await User.findByPk(userId);
-  if (!user) return res.status(401).json({ ok: false, message: 'Please sign in again.' });
-  const needSms = channels.includes('SMS') ? guests.length : 0;
-  const needWa = channels.includes('WHATSAPP') ? guests.length : 0;
-  if (needSms > user.smsCredits) return res.status(402).json({ ok: false, message: `Not enough SMS credits: need ${needSms}, you have ${user.smsCredits}.` });
-  if (needWa > user.whatsappCredits) return res.status(402).json({ ok: false, message: `Not enough WhatsApp credits: need ${needWa}, you have ${user.whatsappCredits}.` });
+  const jobs = guests.flatMap((guest) => channels.map((channel) => ({
+    guest,
+    channel,
+    kind: 'THANK_YOU',
+    message: message.replace(/\{\{name\}\}/gi, guest.guestName).replace(/\{\{event\}\}/gi, event.eventName),
+  })));
+  try {
+    await enqueueBatch(event, jobs);
+  } catch (error) {
+    if (error instanceof InsufficientCreditsError) return res.status(402).json({ ok: false, message: error.message });
+    if (error instanceof QueueConflictError) return res.status(409).json({ ok: false, message: error.message });
+    if (error.message.includes('event owner account')) return res.status(401).json({ ok: false, message: 'Please sign in again.' });
+    throw error;
+  }
 
-  runningSendJobs.add(event.id);
-  (async () => {
-    try {
-      await mapLimit(guests, 3, (guest) =>
-        Promise.all(
-          channels.map((channel) =>
-            deliverThankYou(channel, guest, event, userId, message).catch((err) => {
-              console.error(`[thank-you] guest ${guest.id} on ${channel} failed:`, err.message);
-            })
-          )
-        )
-      );
-    } finally {
-      runningSendJobs.delete(event.id);
-    }
-  })();
-
-  const queued = guests.length * channels.length;
+  const queued = jobs.length;
   return res.status(202).json({
     ok: true,
     queued,

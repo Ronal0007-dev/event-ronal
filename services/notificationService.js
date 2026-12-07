@@ -9,11 +9,12 @@
  * NOTE: request shapes follow each vendor's public docs at the time of writing.
  * Always confirm them against your own account's current docs before going live.
  */
-const { toE164 } = require('../utils/phone');
+const { normalizeTzPhone, toE164 } = require('../utils/phone');
 const { formatEventDate, formatEventTime } = require('../utils/format');
-const { appUrl, cardPageUrl } = require('./cardGeneratorService');
+const { appUrl, cardPageUrl, resolveCardUrl } = require('./cardGeneratorService');
 
 const REQUEST_TIMEOUT_MS = 20000;
+const REAWAP_MESSAGES_URL = 'https://reawap.com/api/v1/messages';
 
 async function httpRequest(url, { method = 'POST', headers = {}, body, form } = {}) {
   const init = { method, headers: { ...headers }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
@@ -37,6 +38,90 @@ async function httpRequest(url, { method = 'POST', headers = {}, body, form } = 
 
 const basicAuth = (user, pass) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
 
+async function sendReawapMessage({ to, message, imageUrl, caption, idempotencyKey }) {
+  const apiKey = String(process.env.REAWAP_API_KEY || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      response: { status: null, error: 'Missing Reawap API key', detail: { missing: ['REAWAP_API_KEY'] } },
+    };
+  }
+
+  const normalizedPhone = normalizeTzPhone(to);
+  if (!normalizedPhone) {
+    return { ok: false, response: { status: null, error: 'Invalid WhatsApp destination phone number' } };
+  }
+  if (imageUrl) {
+    let mediaUrl;
+    try {
+      mediaUrl = new URL(imageUrl);
+    } catch (_) {
+      return { ok: false, response: { status: null, error: 'Reawap invitation image must have a public HTTPS URL' } };
+    }
+    if (mediaUrl.protocol !== 'https:' || !mediaUrl.hostname || mediaUrl.username || mediaUrl.password) {
+      return { ok: false, response: { status: null, error: 'Reawap invitation image must have a public HTTPS URL' } };
+    }
+  }
+
+  const headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  const body = imageUrl
+    ? { to: `+${normalizedPhone}`, type: 'image', mediaUrl: imageUrl, text: caption }
+    : { to: `+${normalizedPhone}`, text: message };
+  const r = await httpRequest(REAWAP_MESSAGES_URL, { headers, body });
+  const accepted = r.status === 202 && Boolean(r.data?.id) && r.data?.direction === 'outbound' && r.data?.status === 'queued';
+  return { ok: accepted, response: { status: r.status, detail: r.data } };
+}
+
+async function sendWhatsAppCloudMessage(to, message) {
+  const { WHATSAPP_CLOUD_TOKEN, WHATSAPP_CLOUD_PHONE_ID } = process.env;
+  const missingCredentials = [
+    !WHATSAPP_CLOUD_TOKEN && 'WHATSAPP_CLOUD_TOKEN',
+    !WHATSAPP_CLOUD_PHONE_ID && 'WHATSAPP_CLOUD_PHONE_ID',
+  ].filter(Boolean);
+
+  if (missingCredentials.length) {
+    return {
+      ok: false,
+      response: {
+        status: null,
+        error: 'Missing WhatsApp Cloud API credentials',
+        detail: { missing: missingCredentials },
+      },
+    };
+  }
+
+  const normalizedPhone = normalizeTzPhone(to);
+  if (!normalizedPhone) {
+    return {
+      ok: false,
+      response: {
+        status: null,
+        error: 'Invalid WhatsApp destination phone number',
+        detail: { to },
+      },
+    };
+  }
+
+  const version = process.env.WHATSAPP_CLOUD_API_VERSION || 'v27.0';
+  const r = await httpRequest(
+    `https://graph.facebook.com/${version}/${WHATSAPP_CLOUD_PHONE_ID}/messages`,
+    {
+      headers: { Authorization: `Bearer ${WHATSAPP_CLOUD_TOKEN}` },
+      body: {
+        messaging_product: 'whatsapp',
+        to: normalizedPhone,
+        ...message,
+      },
+    },
+  );
+
+  return {
+    ok: r.ok && Boolean(r.data?.messages?.length),
+    response: { status: r.status, detail: r.data },
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* SMS providers  ({ to: "255712345678", message })                    */
 /* ------------------------------------------------------------------ */
@@ -47,14 +132,42 @@ const SMS_PROVIDERS = {
     return { ok: true, response: { dryRun: true } };
   },
 
-  // NextSMS (messaging-service.co.tz) - Basic auth, JSON body
+  // NextSMS (messaging-service.co.tz) - API token, JSON body
   nextsms: async ({ to, message }) => {
-    const { NEXTSMS_USERNAME, NEXTSMS_PASSWORD, NEXTSMS_SENDER_ID } = process.env;
-    const r = await httpRequest('https://messaging-service.co.tz/api/sms/v1/text/single', {
-      headers: { Authorization: basicAuth(NEXTSMS_USERNAME, NEXTSMS_PASSWORD), Accept: 'application/json' },
-      body: { from: NEXTSMS_SENDER_ID || 'NEXTSMS', to, text: message },
+    const { NEXTSMS_API_TOKEN, NEXTSMS_SENDER_ID } = process.env;
+    const missingCredentials = [
+      !NEXTSMS_API_TOKEN && 'NEXTSMS_API_TOKEN',
+      !NEXTSMS_SENDER_ID && 'NEXTSMS_SENDER_ID',
+    ].filter(Boolean);
+    if (missingCredentials.length) {
+      return {
+        ok: false,
+        response: {
+          status: null,
+          error: 'Missing NextSMS credentials',
+          detail: { missing: missingCredentials },
+        },
+      };
+    }
+
+    const normalizedPhone = normalizeTzPhone(to);
+    if (!normalizedPhone) {
+      return {
+        ok: false,
+        response: { status: null, error: 'Invalid NextSMS destination phone number' },
+      };
+    }
+
+    const r = await httpRequest('https://messaging-service.co.tz/api/sms/v2/text/single', {
+      headers: { Authorization: `Bearer ${NEXTSMS_API_TOKEN}`, Accept: 'application/json' },
+      body: { from: NEXTSMS_SENDER_ID, to: [normalizedPhone], text: message },
     });
-    return { ok: r.ok, response: r.data };
+    const messages = Array.isArray(r.data?.messages) ? r.data.messages : [];
+    const accepted =
+      r.ok &&
+      messages.length > 0 &&
+      messages.every((item) => Boolean(item?.messageId) && Boolean(item?.status?.groupName) && item.status.groupName !== 'REJECTED');
+    return { ok: accepted, response: { status: r.status, detail: r.data } };
   },
 
   // Beem Africa - Basic auth (api_key:secret_key), JSON body
@@ -87,7 +200,7 @@ const SMS_PROVIDERS = {
 
 /* ------------------------------------------------------------------ */
 /* WhatsApp providers  ({ to, imageUrl, caption })                     */
-/* imageUrl must be publicly reachable => APP_URL must be a real domain */
+/* Reawap and Cloud API accept public image URLs; private object storage uses expiring signed URLs. */
 /* ------------------------------------------------------------------ */
 const WHATSAPP_PROVIDERS = {
   log: async ({ to, imageUrl, caption }) => {
@@ -95,40 +208,19 @@ const WHATSAPP_PROVIDERS = {
     return { ok: true, response: { dryRun: true } };
   },
 
-  // Meta WhatsApp Cloud API.
-  // Free-form image messages only reach users who messaged you in the last 24h.
-  // For cold outreach, set WHATSAPP_CLOUD_TEMPLATE to an approved template with an IMAGE header
-  // and one body variable; the variable includes the guest name and optional map URL.
-  // cloudapi: async ({ to, imageUrl, caption, guestName, mapsLink }) => {
-  //   const { WHATSAPP_CLOUD_TOKEN, WHATSAPP_CLOUD_PHONE_ID, WHATSAPP_CLOUD_TEMPLATE, WHATSAPP_CLOUD_TEMPLATE_LANG } =
-  //     process.env;
-  //   const version = process.env.WHATSAPP_CLOUD_API_VERSION || 'v21.0';
+  // Free-form image messages are limited to Meta's 24-hour customer-service window.
+  cloudapi: async ({ to, imageUrl, caption }) => {
+    const resolvedImageUrl = await resolveCardUrl(imageUrl);
+    return sendWhatsAppCloudMessage(to, {
+      type: 'image',
+      image: { link: resolvedImageUrl, caption },
+    });
+  },
 
-  //   const payload = WHATSAPP_CLOUD_TEMPLATE
-  //     ? {
-  //         messaging_product: 'whatsapp',
-  //         to,
-  //         type: 'template',
-  //         template: {
-  //           name: WHATSAPP_CLOUD_TEMPLATE,
-  //           language: { code: WHATSAPP_CLOUD_TEMPLATE_LANG || 'en' },
-  //           components: [
-  //             { type: 'header', parameters: [{ type: 'image', image: { link: imageUrl } }] },
-  //             {
-  //               type: 'body',
-  //               parameters: [{ type: 'text', text: `${guestName}${mapsLink ? `\nMap: ${mapsLink}` : ''}` }],
-  //             },
-  //           ],
-  //         },
-  //       }
-  //     : { messaging_product: 'whatsapp', to, type: 'image', image: { link: imageUrl, caption } };
-
-  //   const r = await httpRequest(`https://graph.facebook.com/${version}/${WHATSAPP_CLOUD_PHONE_ID}/messages`, {
-  //     headers: { Authorization: `Bearer ${WHATSAPP_CLOUD_TOKEN}` },
-  //     body: payload,
-  //   });
-  //   return { ok: r.ok && Boolean(r.data?.messages?.length), response: r.data };
-  // },
+  reawap: async ({ to, imageUrl, caption, idempotencyKey }) => {
+    const resolvedImageUrl = await resolveCardUrl(imageUrl);
+    return sendReawapMessage({ to, imageUrl: resolvedImageUrl, caption, idempotencyKey });
+  },
 
   // // Twilio WhatsApp (sandbox or approved sender)
   // twilio: async ({ to, imageUrl, caption }) => {
@@ -158,15 +250,13 @@ const WHATSAPP_TEXT_PROVIDERS = {
     return { ok: true, response: { dryRun: true } };
   },
 
-  // cloudapi: async ({ to, message }) => {
-  //   const { WHATSAPP_CLOUD_TOKEN, WHATSAPP_CLOUD_PHONE_ID } = process.env;
-  //   const version = process.env.WHATSAPP_CLOUD_API_VERSION || 'v21.0';
-  //   const r = await httpRequest(`https://graph.facebook.com/${version}/${WHATSAPP_CLOUD_PHONE_ID}/messages`, {
-  //     headers: { Authorization: `Bearer ${WHATSAPP_CLOUD_TOKEN}` },
-  //     body: { messaging_product: 'whatsapp', to, type: 'text', text: { body: message } },
-  //   });
-  //   return { ok: r.ok && Boolean(r.data?.messages?.length), response: r.data };
-  // },
+  cloudapi: async ({ to, message }) =>
+    sendWhatsAppCloudMessage(to, {
+      type: 'text',
+      text: { body: message },
+    }),
+
+  reawap: async ({ to, message, idempotencyKey }) => sendReawapMessage({ to, message, idempotencyKey }),
 
   // twilio: async ({ to, message }) => {
   //   const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM } = process.env;
@@ -218,15 +308,15 @@ function buildMessages(guest, event) {
 
 function providerName(channel) {
   return channel === 'SMS'
-    ? (process.env.SMS_PROVIDER || 'log').toLowerCase()
-    : (process.env.WHATSAPP_PROVIDER || 'log').toLowerCase();
+    ? (process.env.SMS_PROVIDER || 'nextsms').toLowerCase()
+    : (process.env.WHATSAPP_PROVIDER || 'reawap').toLowerCase();
 }
 
 /**
  * Send one message on one channel. Never throws: failures are returned as { ok:false }.
  * @returns {Promise<{ ok: boolean, provider: string, response: any }>}
  */
-async function send(channel, guest, event) {
+async function send(channel, guest, event, { idempotencyKey } = {}) {
   const name = providerName(channel);
   const registry = channel === 'SMS' ? SMS_PROVIDERS : WHATSAPP_PROVIDERS;
   const provider = registry[name];
@@ -238,21 +328,25 @@ async function send(channel, guest, event) {
   try {
     const result =
       channel === 'SMS'
-        ? await provider({ to: guest.phoneNumber, message: messages.sms })
+        ? await provider({ to: guest.phoneNumber, message: messages.sms, idempotencyKey })
         : await provider({
-            to: guest.phoneNumber,
-            imageUrl: `${appUrl()}${guest.generatedCardUrl}`,
-            caption: messages.whatsapp,
-            guestName: guest.guestName,
-            mapsLink: event.mapsLink,
-          });
+      to: guest.phoneNumber,
+      imageUrl:
+        ['cloudapi', 'reawap'].includes(name) && guest.generatedCardUrl?.startsWith('s3://')
+          ? guest.generatedCardUrl
+          : `${appUrl()}${guest.generatedCardUrl}`,
+      caption: messages.whatsapp,
+      guestName: guest.guestName,
+      mapsLink: event.mapsLink,
+      idempotencyKey,
+        });
     return { ok: Boolean(result.ok), provider: name, response: result.response };
   } catch (err) {
     return { ok: false, provider: name, response: { error: err.name === 'TimeoutError' ? 'Request timed out' : err.message } };
   }
 }
 
-async function sendText(channel, to, message) {
+async function sendText(channel, to, message, { idempotencyKey } = {}) {
   const name = providerName(channel);
   const registry = channel === 'SMS' ? SMS_PROVIDERS : WHATSAPP_TEXT_PROVIDERS;
   const provider = registry[name];
@@ -261,7 +355,7 @@ async function sendText(channel, to, message) {
   }
 
   try {
-    const result = await provider({ to, message });
+    const result = await provider({ to, message, idempotencyKey });
     return { ok: Boolean(result.ok), provider: name, response: result.response };
   } catch (err) {
     return { ok: false, provider: name, response: { error: err.name === 'TimeoutError' ? 'Request timed out' : err.message } };

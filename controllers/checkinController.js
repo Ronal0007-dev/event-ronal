@@ -1,12 +1,14 @@
 'use strict';
 const { Guest, Event } = require('../models');
 const { formatShortDateTime, formatDateTime } = require('../utils/format');
+const { sanitizeText } = require('../utils/sanitizeInput');
+const { resolveCardUrl } = require('../services/cardGeneratorService');
 
 const TOKEN_RE = /^[0-9a-fA-F-]{36}$/;
 
 /** Accepts either a bare token or the full verification URL that is encoded in the QR. */
 function extractToken(raw) {
-  const value = String(raw || '').trim();
+  const value = sanitizeText(raw);
   const fromUrl = value.match(/\/verify-checkin\/([0-9a-fA-F-]{36})/);
   const token = fromUrl ? fromUrl[1] : value;
   return TOKEN_RE.test(token) ? token.toLowerCase() : null;
@@ -124,6 +126,6 @@ exports.publicCardPage = async (req, res) => {
     when: formatDateTime(guest.event.eventDate),
     venue: guest.event.venue,
     mapsLink: guest.event.mapsLink,
-    cardUrl: guest.generatedCardUrl,
+    cardUrl: await resolveCardUrl(guest.generatedCardUrl),
   });
 };

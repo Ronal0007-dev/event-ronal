@@ -1,4 +1,5 @@
 extends layout
+include mixins/typography-controls.pug
 
 block content
   .frame
@@ -11,13 +12,82 @@ block content
         .credit-card
           span.credit-icon: i.bi.bi-chat-left-text(aria-hidden='true')
           .credit-copy
-            b= user.smsCredits
+            b(data-credit-value='sms')= user.smsCredits
             span SMS credits
         .credit-card
           span.credit-icon: i.bi.bi-whatsapp(aria-hidden='true')
           .credit-copy
-            b= user.whatsappCredits
+            b(data-credit-value='whatsapp')= user.whatsappCredits
             span WhatsApp credits
+
+    section.account-contact(aria-labelledby='profileHeading')
+      .account-contact-copy
+        span.section-kicker Account
+        h2#profileHeading Your profile
+        p.muted.mb-0 Update your name and phone number. Leave the phone field blank to remove it from your account.
+      form.account-contact-form(method='post' action='/account/profile')
+        if profileNotice
+          .alert(class='alert-' + profileNotice.type role='status')= profileNotice.message
+        .account-contact-fields
+          div
+            label.form-label(for='profileName') Full name
+            input#profileName.form-control(type='text' name='fullName' value=user.fullName required minlength='2' maxlength='120' autocomplete='name')
+          div
+            label.form-label(for='profilePhone') Phone number
+            input#profilePhone.form-control(type='tel' name='phone' value=user.phone ? '+' + user.phone : '' placeholder='0712 345 678' autocomplete='tel')
+        .account-contact-actions
+          span.form-text Used for your account and mobile money payments.
+          button.btn.btn-primary(type='submit') Save profile
+
+    section.account-contact(aria-labelledby='invitationContactHeading')
+      .account-contact-copy
+        span.section-kicker Card details
+        h2#invitationContactHeading Invitation contact
+        p.muted.mb-0 Add the name and phone guests can use to contact the person sending the invitation. Leave both blank to hide contact details from cards.
+      form.account-contact-form(method='post' action='/account/invitation-contact')
+        if contactNotice
+          .alert(class=contactNotice === 'Invitation contact details saved.' ? 'alert-success' : 'alert-danger' role='status')= contactNotice
+        .account-contact-fields
+          div
+            label.form-label(for='invitationContactName') Contact name
+            input#invitationContactName.form-control(type='text' name='invitationContactName' value=user.invitationContactName || '' maxlength='120' autocomplete='name')
+          div
+            label.form-label(for='invitationContactPhone') Contact phone
+            input#invitationContactPhone.form-control(type='tel' name='invitationContactPhone' value=user.invitationContactPhone ? '+' + user.invitationContactPhone : '' placeholder='0712 345 678' autocomplete='tel')
+        .account-contact-actions
+          span.form-text Both fields are required together.
+          button.btn.btn-primary(type='submit') Save contact
+
+    section.account-packages(aria-labelledby='packageHeading')
+      .dash-section-head
+        div
+          span.section-kicker Credits
+          h2#packageHeading Buy a package
+        p.muted Choose a package that fits your budget. Each successful payment adds the listed credits to both channels.
+      .package-grid.account-package-grid
+        each item in packages
+          article.package-card(data-reveal)
+            .package-card-head
+              if item.popular
+                span.package-badge Most popular
+              span.package-name= item.name
+              p.package-price TSh #{item.amount.toLocaleString('en-US')}/=
+              p.package-invites #{item.credits} SMS + #{item.credits} WhatsApp credits
+            ul.package-features
+              each feature in item.features
+                li
+                  i.bi.bi-check-circle-fill(aria-hidden='true')
+                  span= feature
+            button.btn.package-cta(class=item.popular ? 'btn-primary' : 'btn-outline-primary' type='button' data-buy-package=item.code data-package-name=item.name data-package-amount=item.amount data-package-credits=item.credits)= 'Choose ' + item.name
+
+    section.purchase-history(aria-labelledby='purchaseHistoryHeading')
+      .dash-section-head
+        div
+          span.section-kicker Payments
+          h2#purchaseHistoryHeading Package purchases
+      #purchaseNotice.d-none(role='status' aria-live='polite')
+      #purchaseHistory.purchase-history-list(aria-live='polite')
+        p.muted Loading your purchase history…
 
     .dash-grid
       section.dash-occasions(aria-labelledby='occHead')
@@ -59,6 +129,8 @@ block content
                   |  · 
                   = e.when
                 .m= e.venue
+                if e.venueAddress
+                  .small.text-muted= e.venueAddress
                 .bar: span(style=`width:${e.total ? Math.round((e.attended / e.total) * 100) : 0}%`)
                 .row2
                   span.muted #{e.attended} of #{e.total} checked in
@@ -67,35 +139,141 @@ block content
                     |  &middot; 
                     a(href=`/scanner/${e.id}`) Scanner
 
+  .modal.fade#packagePurchaseModal(tabindex='-1' aria-labelledby='packagePurchaseTitle' aria-hidden='true')
+    .modal-dialog.modal-dialog-centered
+      .modal-content
+        form#packagePurchaseForm(novalidate)
+          .modal-header
+            h2.modal-title#packagePurchaseTitle Confirm package
+            button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
+          .modal-body
+            .alert.alert-danger.d-none#packagePurchaseError(role='alert')
+            input#purchasePackageCode(type='hidden' name='packageCode')
+            p.mb-2 You selected #[strong#purchasePackageName].
+            p.mb-3#purchasePackageSummary
+            p.small.text-muted The payment request will be sent to this mobile money number. Credits are added only after SplashPay verifies the completed payment.
+            label.form-label(for='purchasePhone') Mobile money phone number
+            input#purchasePhone.form-control(type='tel' name='phone' value=user.phone placeholder='0712 345 678' autocomplete='tel' required)
+          .modal-footer
+            button.btn.btn-light(type='button' data-bs-dismiss='modal') Cancel
+            button.btn.btn-primary(type='submit')
+              span.spinner-border.spinner-border-sm.me-2.d-none(aria-hidden='true')
+              span(data-purchase-submit-label) Confirm &amp; request payment
+
   //- ---------- Create event modal ----------
   .modal.fade#eventModal(tabindex='-1' aria-labelledby='eventModalTitle' aria-hidden='true')
     .modal-dialog.modal-xl.event-create-dialog.modal-dialog-scrollable.modal-fullscreen-sm-down
       .modal-content
         form#eventForm(novalidate enctype='multipart/form-data')
           .modal-header
-            h2.modal-title#eventModalTitle New <span id="modalCategoryLabel">event</span>
+            div
+              span.event-modal-kicker Create your invitation
+              h2.modal-title#eventModalTitle New #[span#modalCategoryLabel event] invitation
+              p.event-modal-subtitle Choose the details, then select a design for your guests.
             button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
           .modal-body.p-4
             .alert.alert-danger.d-none#eventFormError(role='alert')
             input#category(type='hidden' name='category')
+            .event-create-steps(aria-label='Invitation setup steps')
+              .event-create-step.is-current
+                span.event-step-number 01
+                span
+                  strong Event details
+                  small Names, date and venue
+              .event-create-step
+                span.event-step-number 02
+                span
+                  strong Card design
+                  small Palette and stationery
             .event-create-layout
               .event-details-fields
                 .event-form-section-head
-                  span.section-kicker Event details
-                  p Add the information your guests will see on their invitations.
+                  span.section-kicker 01 · YOUR CELEBRATION
+                  h3 The important details
+                  p These details will be arranged beautifully on the invitation.
                 .event-field
                   label.form-label(for='eventName') Event name
                   input#eventName.form-control(type='text' name='eventName' maxlength='160' placeholder="e.g. Juma & Neema's Wedding" required)
-                .event-field-row
+                .event-graduation-fields.d-none#eventGraduationFields
+                  .event-wedding-heading
+                    span.section-kicker Graduation details
+                    p.small.text-muted.mb-3 Add the graduate's name and class year for the dedicated graduation layouts.
+                  .event-field-row
+                    .event-field
+                      label.form-label(for='graduateName') Graduate's name
+                      input#graduateName.form-control(type='text' name='graduateName' maxlength='120' placeholder='e.g. Amara Mushi' data-graduation-required)
+                    .event-field
+                      label.form-label(for='graduationYear') Graduation year
+                      input#graduationYear.form-control(type='number' name='graduationYear' min='1900' max='2200' placeholder='2026' data-graduation-required)
                   .event-field
-                    label.form-label(for='eventDate') Date &amp; time
-                    input#eventDate.form-control(type='datetime-local' name='eventDate' required)
+                    label.form-label(for='graduationMessage') Invitation message #[span.text-muted (optional)]
+                    input#graduationMessage.form-control(type='text' name='graduationMessage' maxlength='255' placeholder='The tassel was worth the hassle.')
                   .event-field
-                    label.form-label(for='venue') Venue
-                    input#venue.form-control(type='text' name='venue' maxlength='255' placeholder='e.g. Mlimani City Hall, Dar es Salaam' required)
+                    label.form-label(for='graduationClosing') Closing line #[span.text-muted (optional)]
+                    input#graduationClosing.form-control(type='text' name='graduationClosing' maxlength='160' placeholder='The best is yet to come.')
+                .event-wedding-fields.d-none#eventWeddingFields
+                  .event-wedding-heading
+                    span.section-kicker The couple &amp; hosts
+                    p.small.text-muted.mb-3 These details appear in the invitation design.
+                  .event-field-row
+                    .event-field
+                      label.form-label(for='brideName') Bride's name
+                      input#brideName.form-control(type='text' name='brideName' maxlength='120' placeholder='e.g. Amina' data-wedding-required)
+                    .event-field
+                      label.form-label(for='groomName') Groom's name
+                      input#groomName.form-control(type='text' name='groomName' maxlength='120' placeholder='e.g. Baraka' data-wedding-required)
+                  .event-field
+                    label.form-label(for='hostFamily') Family / hosts #[span.text-muted (optional)]
+                    input#hostFamily.form-control(type='text' name='hostFamily' maxlength='180' placeholder='Together with their families')
+                  .event-field
+                    label.form-label(for='receptionDetails') Reception details #[span.text-muted (optional)]
+                    input#receptionDetails.form-control(type='text' name='receptionDetails' maxlength='255' placeholder='Reception follows at the same venue')
+                .event-non-wedding-fields#eventNonWeddingFields
+                  .event-field
+                    label.form-label(for='familyDescriptionEn') Family invitation wording in English #[span.text-muted (optional)]
+                    textarea#familyDescriptionEn.form-control(name='familyDescriptionEn' rows='2' maxlength='500' placeholder='The family of {{eventName}} warmly invites you to celebrate this special occasion.')
+                  .event-field
+                    label.form-label(for='familyDescriptionSw') Family invitation wording in Kiswahili #[span.text-muted (optional)]
+                    textarea#familyDescriptionSw.form-control(name='familyDescriptionSw' rows='2' maxlength='500' placeholder='Familia ya Bwana na Bibi {{eventName}} inapenda kuwakaribisha kusherehekea siku hii maalum.')
+                    .form-text The card uses the wording matching its selected language. Use #[code {{eventName}}] to insert the event name.
+                .event-place-card
+                  .event-place-heading
+                    span.bi.bi-calendar-heart(aria-hidden='true')
+                    span Date, time &amp; place
+                  .event-field-row
+                    .event-field
+                      label.form-label(for='eventDate') Date &amp; time
+                      input#eventDate.form-control(type='datetime-local' name='eventDate' required)
+                    .event-field
+                      label.form-label(for='venue') Venue name
+                      input#venue.form-control(type='text' name='venue' maxlength='255' placeholder='e.g. The Harmony Hall' required)
+                  .event-field.mt-3
+                    label.form-label(for='venueAddress') Address / city #[span.text-muted (optional)]
+                    input#venueAddress.form-control(type='text' name='venueAddress' maxlength='255' placeholder='e.g. 123 Greenway Street, Dar es Salaam')
+                .event-field
+                  label.form-label(for='rsvpDetails') RSVP contact / deadline #[span.text-muted (optional)]
+                  input#rsvpDetails.form-control(type='text' name='rsvpDetails' maxlength='255' placeholder='RSVP by 10 December · +255 712 345 678')
                 .event-field
                   label.form-label(for='mapsLink') Google Maps link #[span.text-muted (optional)]
                   input#mapsLink.form-control(type='url' name='mapsLink' maxlength='500' placeholder='https://maps.google.com/...')
+                .event-field
+                  label.form-label(for='cardLanguage') Invitation language
+                  select#cardLanguage.form-select(name='cardLanguage' required)
+                    option(value='sw' selected) Kiswahili
+                    option(value='en') English
+                .event-field
+                  .form-check
+                    input#roseCorners.form-check-input(type='checkbox' name='roseCorners' value='true')
+                    label.form-check-label(for='roseCorners') Add rose flowers to diagonal card corners
+                .event-field
+                  .form-check
+                    input#dressCodeEnabled.form-check-input(type='checkbox' name='dressCodeEnabled' value='true')
+                    label.form-check-label(for='dressCodeEnabled') Add two optional dress-code colours
+                  .dress-code-fields.d-none#dressCodeFields
+                    label.form-label(for='dressCodeColor1') Dress-code colour 1
+                    input#dressCodeColor1.form-control.form-control-color(type='color' name='dressCodeColor1' value='#F4A261')
+                    label.form-label(for='dressCodeColor2') Dress-code colour 2
+                    input#dressCodeColor2.form-control.form-control-color(type='color' name='dressCodeColor2' value='#375534')
                 .event-field
                   label.form-label(for='customBackground') Your own background #[span.text-muted (optional · JPG, PNG or WEBP, up to 8 MB)]
                   input#customBackground.form-control(type='file' name='customBackground' accept='image/jpeg,image/png,image/webp')
@@ -105,8 +283,9 @@ block content
 
               .event-design-panel
                 .event-form-section-head
-                  span.section-kicker Choose a card design
-                  p Preview each invitation, then choose the one that suits your event.
+                  span.section-kicker 02 · THE STATIONERY
+                  h3 Choose your card design
+                  p Choose from curated designs for every occasion, including three original graduation stationery layouts.
                 .colour-block#colourBlock
                   label.form-label.d-block Card colour
                   .swatches
@@ -118,6 +297,7 @@ block content
                     span.color-readout#colorReadout #e4572e
                 .template-grid#templateGrid
                   .text-muted.small Loading designs…
+                +typographyControls('create', typographySettings)
           .modal-footer.px-4
             button.btn.btn-light(type='button' data-bs-dismiss='modal') Cancel
             button.btn.btn-primary#eventSubmit(type='submit')

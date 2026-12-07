@@ -1,7 +1,9 @@
 'use strict';
 /**
  * One-off schema upgrade for databases created by an earlier version
- * (adds events.accentColor, card_templates.designKey and the new category values).
+ * Apply model changes (including admin password reset tokens, the durable message queue, wedding and graduation details, structured venue addresses, bilingual family invitation wording, per-element card typography and rose-corner
+ * preferences, invitation contacts, event/guest card preferences, Google
+ * sign-in fields, payments, and card templates).
  * Back up your database first, then:   npm run migrate
  */
 require('dotenv').config();

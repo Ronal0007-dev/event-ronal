@@ -6,17 +6,28 @@ const { backgroundUpload, guestListUpload } = require('../middleware/upload');
 const events = require('../controllers/eventController');
 const guests = require('../controllers/guestController');
 const checkin = require('../controllers/checkinController');
+const payments = require('../controllers/paymentController');
 
 const router = express.Router();
 router.use(requireUserOrAdmin);
 
 // Scanning can be rapid at a busy gate, so this limit is generous
 const scanLimiter = rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: 'draft-7', legacyHeaders: false, message: { ok: false, result: 'ERROR', message: 'Too many scans, slow down a little.' } });
+const paymentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false, message: { ok: false, message: 'Too many payment requests. Please wait before trying again.' } });
+const requireAdminApi = (req, res, next) => {
+  if (req.session?.adminAuthenticated) return next();
+  return res.status(401).json({ ok: false, message: 'Administrator sign in required.' });
+};
 
 // Templates & events
 router.get('/templates', requireAuth, events.listTemplates);
 router.post('/events', requireAuth, backgroundUpload.single('customBackground'), events.createEvent);
-router.patch('/events/:id', loadAccessibleEvent, events.updateEvent);
+router.patch(
+  '/events/:id',
+  loadAccessibleEvent,
+  backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'personalLogo', maxCount: 1 }]),
+  events.updateEvent
+);
 router.delete('/events/:id', loadAccessibleEvent, events.deleteEvent);
 router.patch('/events/:id/appearance', loadAccessibleEvent, events.updateAppearance);
 router.get('/events/:id/stats', loadAccessibleEvent, events.stats);
@@ -35,6 +46,10 @@ router.post('/events/:id/thank-you', loadAccessibleEvent, guests.sendThankYou);
 router.get('/events/:id/credits', loadAccessibleEvent, guests.eventCredits);
 router.get('/events/:id/delivery-logs', loadAccessibleEvent, guests.deliveryLogs);
 router.get('/credits', requireAuth, guests.credits);
+router.get('/packages', requireAuth, payments.listPackages);
+router.get('/payments', requireAuth, payments.listPurchases);
+router.post('/payments', requireAuth, paymentLimiter, payments.initiate);
+router.post('/admin/users/:userId/packages', requireAdminApi, payments.grantPackage);
 
 // Gate check-in
 router.post('/checkin/verify', scanLimiter, checkin.verify);

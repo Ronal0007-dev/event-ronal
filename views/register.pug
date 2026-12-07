@@ -10,7 +10,7 @@ block content
         img(src='/img/showcase/engagement.jpg' alt='Sample engagement invitation card' width='600' height='833')
       .auth-panel
         h2 Create your account
-        p.sub Free to start.
+        p.sub= googleAuthEnabled ? 'Free to start. Create an account with Google or your email.' : 'Free to start.'
         if error
           .alert.alert-danger(role='alert')= error
         form(method='post' action='/register' novalidate)
@@ -24,6 +24,13 @@ block content
             label.form-label(for='phone') Phone #[span.text-muted (optional)]
             input#phone.form-control(type='tel' name='phone' value=form.phone placeholder='0712 345 678' autocomplete='tel')
           .mb-4
+            label.form-label(for='invitationContactName') Invitation contact name #[span.text-muted (optional)]
+            input#invitationContactName.form-control(type='text' name='invitationContactName' value=form.invitationContactName maxlength='120' autocomplete='name')
+          .mb-4
+            label.form-label(for='invitationContactPhone') Invitation contact phone #[span.text-muted (optional)]
+            input#invitationContactPhone.form-control(type='tel' name='invitationContactPhone' value=form.invitationContactPhone placeholder='0712 345 678' autocomplete='tel')
+            .form-text Both contact fields are required together. They appear on invitation cards sent to guests.
+          .mb-4
             label.form-label(for='password') Password
             .password-input-wrap
               input#password.form-control(type='password' name='password' minlength='8' required autocomplete='new-password')
@@ -31,6 +38,17 @@ block content
                 i.bi.bi-eye(aria-hidden='true')
             .form-text At least 8 characters
           button.btn.btn-primary.btn-lg.w-100(type='submit') Create account
+        if googleAuthEnabled
+          .auth-divider: span or
+          a.btn.btn-outline-secondary.btn-lg.w-100.google-auth-button(href='/auth/google')
+            span.google-g(aria-hidden='true') G
+            | Sign up with Google
+        else
+          .auth-divider: span or
+          button.btn.btn-outline-secondary.btn-lg.w-100.google-auth-button(type='button' disabled title='Google sign-up is not configured yet')
+            span.google-g(aria-hidden='true') G
+            | Sign up with Google
+          p.form-text Google sign-up is not configured yet.
         p.mt-4.mb-0.muted
           | Already registered? 
           a(href='/login') Sign in
