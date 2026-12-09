@@ -2,7 +2,7 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 const { Op, fn, col } = require('sequelize');
-const { sequelize, AdminUser, AdminPasswordReset, User, Event, Guest } = require('../models');
+const { sequelize, AdminUser, AdminPasswordReset, User, Event, Guest, PackagePurchase } = require('../models');
 const { formatDateTime, formatShortDateTime } = require('../utils/format');
 const { deleteEvent } = require('../services/eventDeletionService');
 const { isEventBusy } = require('./guestController');
@@ -212,13 +212,26 @@ exports.dashboard = async (req, res) => {
   });
 
   const userIds = users.map((user) => user.id);
-  const events = userIds.length
-    ? await Event.findAll({
+  const [events, packageRows] = await Promise.all([
+    userIds.length ? Event.findAll({
         attributes: ['id', 'userId', 'category', 'eventName', 'eventDate', 'venue', 'venueAddress', 'status', 'accentColor', 'createdAt'],
         where: { userId: { [Op.in]: userIds } },
         order: [['eventDate', 'DESC'], ['id', 'DESC']],
-      })
-    : [];
+      }) : [],
+    userIds.length ? PackagePurchase.findAll({
+      attributes: ['userId', 'packageCode', 'packageName', 'status', [fn('COUNT', col('id')), 'count']],
+      where: { userId: { [Op.in]: userIds }, status: { [Op.in]: ['SUCCESS', 'GRANTED'] } },
+      group: ['userId', 'packageCode', 'packageName', 'status'],
+      order: [['packageName', 'ASC'], ['status', 'ASC']],
+      raw: true,
+    }) : [],
+  ]);
+  const packagesByUser = new Map(userIds.map((id) => [Number(id), []]));
+  packageRows.forEach((row) => {
+    packagesByUser.get(Number(row.userId)).push({
+      code: row.packageCode, name: row.packageName, status: row.status, count: Number(row.count),
+    });
+  });
   const eventIds = events.map((event) => event.id);
   const groupedCount = (where = {}) =>
     eventIds.length
@@ -279,6 +292,7 @@ exports.dashboard = async (req, res) => {
       signupMethod: user.signupMethod,
       lastSignInMethod: user.lastSignInMethod,
       createdAt: formatShortDateTime(user.createdAt),
+      purchasedPackages: packagesByUser.get(Number(user.id)) || [],
       events: eventsByUser.get(Number(user.id)) || [],
     })),
     packages,

@@ -14,15 +14,15 @@ function measureScriptText(text, size) {
   );
 }
 
-function scriptTextPath(text, { x, y, size, anchor = 'middle', fill }) {
+function scriptTextPath(text, { x, y, size, anchor = 'middle', fill, letterSpacing = 0 }) {
   const characters = Array.from(String(text));
   const advances = characters.map((character) => scriptFont.getAdvanceWidth(character, size));
-  const width = advances.reduce((total, advance) => total + advance, 0);
+  const width = advances.reduce((total, advance) => total + advance, 0) + Math.max(0, characters.length - 1) * letterSpacing;
   const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
   let cursor = left;
   return characters.map((character, index) => {
     const pathData = scriptFont.getPath(character, Math.round(cursor), Math.round(y), size).toPathData(2);
-    cursor += advances[index];
+    cursor += advances[index] + letterSpacing;
     return pathData ? `<path d="${pathData}" fill="${fill}"/>` : '';
   }).join('');
 }

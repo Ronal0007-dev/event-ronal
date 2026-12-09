@@ -24,6 +24,7 @@ block content
               a(href=event.mapsLink target='_blank' rel='noopener noreferrer') Map
       .act-col
         button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#editEventModal') Edit event
+        button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#canvasEditorModal') Design card
         if adminMode
           a.btn.btn-outline-danger(href=`/admin/events/${event.id}/delete`) Delete event
         else
@@ -63,6 +64,7 @@ block content
         input#guestSearch.form-control(type='search' placeholder='Search guests…' aria-label='Search guests')
 
     .guest-panel
+      .alert.alert-danger.d-none#cardGenerationError(role='alert')
       .guest-panel-head
         div
           span.section-kicker Guest list
@@ -86,6 +88,7 @@ block content
         small#guestRange
         .btn-group.btn-group-sm#pager
 
+    include mixins/canvas-editor.pug
     .modal.fade#editEventModal(tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered.modal-xl.modal-dialog-scrollable
         .modal-content
@@ -117,21 +120,21 @@ block content
                   .mb-3
                     label.form-label(for='editGraduationClosing') Closing line #[span.text-muted (optional)]
                     input#editGraduationClosing.form-control(type='text' name='graduationClosing' maxlength='160' value=event.graduationClosing placeholder='The best is yet to come.')
-              if event.category === 'wedding'
+              if event.category === 'wedding' || event.category === 'engagement'
                 .studio-couple-fields
                   span.section-kicker Couple
                   .row.g-2
                     .col-sm-6
-                      label.form-label(for='editBrideName') Bride's name
+                      label.form-label(for='editBrideName')= event.category === 'engagement' ? "First partner's name" : "Bride's name"
                       input#editBrideName.form-control(type='text' name='brideName' maxlength='120' value=event.brideName placeholder='Bride')
                     .col-sm-6
-                      label.form-label(for='editGroomName') Groom's name
+                      label.form-label(for='editGroomName')= event.category === 'engagement' ? "Second partner's name" : "Groom's name"
                       input#editGroomName.form-control(type='text' name='groomName' maxlength='120' value=event.groomName placeholder='Groom')
                   .mb-3
-                    label.form-label(for='editHostFamily') Family / hosts #[span.text-muted (optional)]
+                    label.form-label(for='editHostFamily')= event.category === 'engagement' ? 'Opening quotation (optional)' : 'Family / hosts (optional)'
                     input#editHostFamily.form-control(type='text' name='hostFamily' maxlength='180' value=event.hostFamily placeholder='Together with their families')
                   .mb-3
-                    label.form-label(for='editReceptionDetails') Reception details #[span.text-muted (optional)]
+                    label.form-label(for='editReceptionDetails')= event.category === 'engagement' ? 'Closing message (optional)' : 'Reception details (optional)'
                     input#editReceptionDetails.form-control(type='text' name='receptionDetails' maxlength='255' value=event.receptionDetails placeholder='Reception follows at the same venue')
               .mb-3
                 label.form-label(for='editRsvpDetails') RSVP details #[span.text-muted (optional)]
@@ -256,6 +259,7 @@ block content
                     p#studioPreviewGraduationMessage(class=event.graduationMessage ? '' : 'd-none')= event.graduationMessage
                     p#studioPreviewGraduationClosing(class=event.graduationClosing ? '' : 'd-none')= event.graduationClosing
                     p#studioPreviewCouple(class=event.brideName && event.groomName ? '' : 'd-none')= `${event.brideName} & ${event.groomName}`
+                    p#studioPreviewQuotation(class=event.category === 'engagement' && event.hostFamily ? '' : 'd-none')= event.category === 'engagement' ? event.hostFamily : ''
                     p#studioPreviewFamily= event.cardLanguage === 'sw' ? event.familyDescriptionSw : event.familyDescriptionEn
                     p#studioPreviewReception(class=event.receptionDetails ? '' : 'd-none')= event.receptionDetails
                     p#studioPreviewGuest Your guest's name
@@ -438,3 +442,7 @@ block content
             a.btn.btn-outline-primary#cardModalDownload(href='#' download)
               i.bi.bi-download.me-1
               |  Download
+
+block scripts
+  script(src='/js/card-design.js')
+  script(src='/js/canvas-editor.js')

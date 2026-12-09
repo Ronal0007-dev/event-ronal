@@ -19,7 +19,7 @@ block content
           p.hero-note Kiswahili or English messages &middot; single and double cards &middot; works with any phone camera
 
         .hero-stack(data-reveal aria-hidden='false')
-          img.c2(src='/img/showcase/birthday.jpg' alt='Sample birthday invitation card in vermilion with confetti' width='600' height='833')
+          img.c2(src='/img/showcase/birthday.jpg?v=2' alt='Sample birthday invitation card with burgundy flowers' width='600' height='833')
           img.c3(src='/img/showcase/grad1.jpg' alt='Sample graduation party card in forest green with a mortarboard' width='600' height='833')
           img.c1(src='/img/showcase/wedding.jpg' alt='Sample wedding invitation card with an arch and a QR code' width='600' height='833')
           .scan-chip
@@ -67,7 +67,7 @@ block content
     .strip(role='list')
       each c in categories
         a(href=isLoggedIn ? '/dashboard' : '/register' role='listitem' data-reveal)
-          img(src=`/img/showcase/${c.key}.jpg` alt=`Sample ${c.label.toLowerCase()} invitation card` loading='lazy' width='600' height='833')
+          img(src=`/img/showcase/${c.key}.jpg${c.key === 'birthday' ? '?v=2' : ''}` alt=`Sample ${c.label.toLowerCase()} invitation card` loading='lazy' width='600' height='833')
           span.cap
             b= c.label
             small= c.sw
@@ -274,7 +274,7 @@ block content
           a.btn.btn-primary.btn-lg(href='/register') Create an account
   footer.site-foot
     .frame.d-flex.flex-wrap.justify-content-between.gap-2
-      span &copy; #{new Date().getFullYear()} Event Invite
+      span &copy; #{new Date().getFullYear()} DigiFy - Event Invite
       span
         a(href='/login') Sign in
         |  &middot; 

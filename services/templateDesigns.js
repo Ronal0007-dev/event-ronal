@@ -11,6 +11,8 @@
 const W = 1080;
 const H = 1500;
 const { scriptTextPath } = require('./scriptTypography');
+const CardDesign = require('../public/js/card-design');
+const { anniversaryDesign, babyShowerDesign, birthdayDesign, bridalShowerDesign, confirmationDesign, retirementDesign, defaultDesign, valuesForEvent } = require('./canvasDesignService');
 
 /* ----------------------------- colour helpers ----------------------------- */
 
@@ -118,6 +120,23 @@ const flower = (x, y, r, petal, centre) => {
 
 const leaf = (x, y, len, rot, fill, op = 1) =>
   `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(len * 0.28)}" ry="${f(len * 0.5)}" transform="rotate(${rot} ${f(x)} ${f(y)})" fill="${fill}" opacity="${op}"/>`;
+
+const rose = (x, y, size, base, highlight) => {
+  let petals = '';
+  for (let layer = 0; layer < 3; layer += 1) {
+    const count = 7 + layer * 2;
+    const radius = size * (0.72 - layer * 0.19);
+    for (let i = 0; i < count; i += 1) {
+      const angle = (360 / count) * i + layer * 17;
+      const cx = x + Math.cos((angle * Math.PI) / 180) * radius * 0.25;
+      const cy = y + Math.sin((angle * Math.PI) / 180) * radius * 0.25;
+      petals += `<ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(radius * 0.43)}" ry="${f(radius * 0.66)}"
+        transform="rotate(${angle} ${f(cx)} ${f(cy)})" fill="${layer % 2 ? highlight : base}" stroke="#fff9f0" stroke-opacity=".3" stroke-width="2"/>`;
+    }
+  }
+  return `<g>${petals}<circle cx="${x}" cy="${y}" r="${f(size * .25)}" fill="${highlight}"/>
+    <path d="M${x - size * .12} ${y + size * .06}q${size * .14} ${-size * .22} ${size * .31} 0q${-size * .12} ${size * .2} ${-size * .31} ${size * .12}" fill="none" stroke="${base}" stroke-width="4"/></g>`;
+};
 
 const cloud = (x, y, k, fill) =>
   `<g fill="${fill}"><circle cx="${f(x)}" cy="${f(y)}" r="${f(44 * k)}"/><circle cx="${f(x + 62 * k)}" cy="${f(y - 20 * k)}" r="${f(58 * k)}"/><circle cx="${f(x + 130 * k)}" cy="${f(y)}" r="${f(46 * k)}"/><rect x="${f(x)}" y="${f(y)}" width="${f(130 * k)}" height="${f(46 * k)}"/></g>`;
@@ -448,6 +467,65 @@ const motifs = {
       <path d="M108 1190h250m365 0h250" stroke="${gold}" stroke-width="2"/>`;
   },
 
+  engagement(P, { style = 'luxury' } = {}) {
+    const gold = '#b7975a';
+    const burgundy = P.deep;
+    const arch = `<path d="M170 1060V340a370 270 0 0 1 740 0v720" fill="none" stroke="${gold}" stroke-width="2"/>`;
+    const frame = `<rect x="72" y="72" width="936" height="1390" fill="none" stroke="${gold}" stroke-width="2"/><rect x="82" y="82" width="916" height="1370" fill="none" stroke="${gold}" opacity=".45"/>`;
+    const branch = (x, y, flip = false) => `<g transform="translate(${x} ${y}) scale(${flip ? -.65 : .65} .65)">
+      <path d="M0 0Q48 -130 118 -260M25 -76Q-8 -140 -16 -180M60 -162Q110 -176 134 -215" fill="none" stroke="${gold}" stroke-width="3"/>
+      ${leaf(4, -93, 82, -48, burgundy, .75)}${leaf(45, -140, 70, 38, '#88927c', .8)}
+      ${leaf(75, -195, 72, -40, burgundy, .75)}${leaf(110, -231, 66, 35, '#a6ae9b', .85)}
+      <circle cx="128" cy="-215" r="5" fill="${gold}"/><circle cx="-16" cy="-180" r="5" fill="${gold}"/>
+    </g>`;
+    const floral = (x, y, scale = 1) => `<g transform="translate(${x} ${y}) scale(${scale})">
+      ${leaf(-60, 10, 110, -55, '#829078')}${leaf(58, 18, 110, 50, '#a6ae98')}
+      ${rose(0, 0, 86, burgundy, P.mid)}${rose(-70, -35, 48, '#e8d9c9', '#fffaf1')}${rose(68, -38, 54, P.deep, P.mid)}
+    </g>`;
+    const rings = `<g transform="translate(540 590) rotate(-17) scale(.55)" fill="none" stroke="${gold}" stroke-width="5">
+      <ellipse cx="-24" cy="0" rx="39" ry="25"/><ellipse cx="24" cy="0" rx="39" ry="25"/>
+    </g>`;
+    const ribbon = `<linearGradient id="engagementRibbon" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="${burgundy}"/><stop offset=".48" stop-color="${P.mid}"/><stop offset=".7" stop-color="${burgundy}"/><stop offset="1" stop-color="${P.deep}"/></linearGradient>
+      <path d="M-25 90C110 -20 180 38 290 -20L370 -20C210 110 142 30 -25 210Z" fill="url(#engagementRibbon)"/>
+      <path d="M-12 123C100 45 150 70 245 14" fill="none" stroke="#f4d6be" stroke-opacity=".5" stroke-width="3"/>
+      <path d="M1080 970C1000 1080 1050 1220 1080 1280" fill="none" stroke="#e9ddc9" stroke-width="54" opacity=".8"/>`;
+    const wallpaper = `<pattern id="engagementWallpaper" width="100" height="100" patternUnits="userSpaceOnUse">
+      <path d="M50 4C8 28 8 70 50 96C92 70 92 28 50 4ZM50 22Q20 50 50 78Q80 50 50 22Z" fill="none" stroke="${gold}" stroke-opacity=".13" stroke-width="2"/>
+      </pattern><rect width="1080" height="1500" fill="url(#engagementWallpaper)"/>`;
+    const seal = `<g transform="translate(540 1470)"><circle r="23" fill="${burgundy}" stroke="${gold}" stroke-width="2"/><path d="M-10 0h20M0-10v20" stroke="${gold}" stroke-width="2"/></g>`;
+    if (style === 'luxury' || style === 'satin' || style === 'burgundy') {
+      const extra = style === 'satin'
+        ? `<path d="M0 1260Q110 1350 250 1500" fill="none" stroke="#e9ddc9" stroke-width="65" opacity=".8"/>`
+        : style === 'burgundy' ? frame : '';
+      return `${arch}${ribbon}${branch(1000, 630, true)}${branch(70, 1040)}${seal}${extra}`;
+    }
+    if (style === 'traditional' || style === 'floral' || style === 'vintage') {
+      const extra = style === 'floral' ? `${floral(80, 320, .65)}${floral(1000, 320, .65)}`
+        : style === 'vintage' ? `<rect x="95" y="95" width="890" height="1310" fill="none" stroke="${gold}" stroke-dasharray="3 9"/>` : '';
+      return `${wallpaper}${frame}${rings}${floral(70, 1120, .9)}${floral(1010, 1130, 1)}${branch(65, 900)}${branch(1015, 900, true)}${extra}`;
+    }
+    if (style === 'botanical' || style === 'emerald' || style === 'champagne') {
+      const extra = style === 'emerald' ? `<path d="M0 0h32v1500H0zm1048 0h32v1500h-32z" fill="#284c3b"/>`
+        : style === 'champagne' ? `<path d="M0 0h1080v42H0zm0 1410h1080v90H0z" fill="#e9ddc9" opacity=".65"/>`
+          : branch(1005, 1040, true);
+      return `${arch}${branch(1020, 480, true)}${branch(70, 1020)}${floral(65, 1080, .65)}${floral(1015, 1080, .65)}${extra}`;
+    }
+    if (style === 'rings' || style === 'classic' || style === 'blush') {
+      const extra = style === 'blush' ? `<rect x="20" y="20" width="1040" height="1460" fill="none" stroke="#dfc0ba" stroke-width="24"/>`
+        : style === 'classic' ? `${star4(540, 115, 15, gold)}${star4(540, 1400, 15, gold)}` : '';
+      return `${frame}${rings}${floral(75, 1100, .65)}${floral(1005, 1100, .65)}<path d="M250 115h580M250 1400h580" stroke="${gold}" stroke-width="2"/>${extra}`;
+    }
+    if (style === 'islamic') {
+      return `${arch}<path d="M170 340Q170 205 370 160L540 76 710 160Q910 205 910 340" fill="none" stroke="${gold}" stroke-width="3"/>
+        ${branch(75, 1000)}${branch(1005, 1000, true)}${star4(540, 110, 16, gold)}`;
+    }
+    if (style === 'modern') {
+      return `<path d="M0 0h230v1500H0z" fill="${P.soft}" opacity=".48"/><path d="M220 0v1500M870 80v1340" stroke="${gold}" stroke-width="3"/>
+        ${branch(1030, 490, true)}${floral(80, 1100, .65)}`;
+    }
+    return `${frame}<path d="M345 112h390M345 1390h390" stroke="${gold}" stroke-width="3"/>${star4(540, 115, 13, gold)}`;
+  },
+
   plane(P) {
     return `
       <path d="M70 250C250 60 520 300 800 180" stroke="${P.deep}" stroke-width="4" fill="none" stroke-dasharray="3 16" stroke-linecap="round"/>
@@ -472,22 +550,6 @@ const motifs = {
   },
 
   weddingFloral(P) {
-    const rose = (x, y, size, base, highlight) => {
-      let petals = '';
-      for (let layer = 0; layer < 3; layer += 1) {
-        const count = 7 + layer * 2;
-        const radius = size * (0.72 - layer * 0.19);
-        for (let i = 0; i < count; i += 1) {
-          const angle = (360 / count) * i + layer * 17;
-          const cx = x + Math.cos((angle * Math.PI) / 180) * radius * 0.25;
-          const cy = y + Math.sin((angle * Math.PI) / 180) * radius * 0.25;
-          petals += `<ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(radius * 0.43)}" ry="${f(radius * 0.66)}"
-            transform="rotate(${angle} ${f(cx)} ${f(cy)})" fill="${layer % 2 ? highlight : base}" stroke="#fff9f0" stroke-opacity=".3" stroke-width="2"/>`;
-        }
-      }
-      return `<g>${petals}<circle cx="${x}" cy="${y}" r="${f(size * .25)}" fill="${highlight}"/>
-        <path d="M${x - size * .12} ${y + size * .06}q${size * .14} ${-size * .22} ${size * .31} 0q${-size * .12} ${size * .2} ${-size * .31} ${size * .12}" fill="none" stroke="${base}" stroke-width="4"/></g>`;
-    };
     const leafSpray = (x, y, scale, flip = false) => {
       const direction = flip ? -1 : 1;
       let leaves = `<path d="M${x} ${y + 230 * scale}Q${x + 55 * direction * scale} ${y + 110 * scale} ${x + 135 * direction * scale} ${y}" fill="none" stroke="#526348" stroke-width="${4 * scale}"/>`;
@@ -600,33 +662,51 @@ const motifs = {
 /* --------------------------------- catalogue -------------------------------- */
 
 const DESIGNS = [
-  { key: 'birthday-01-confetti-social', category: 'birthday', name: 'Confetti Social', motif: 'confetti' },
-  { key: 'birthday-02-balloon-bouquet', category: 'birthday', name: 'Balloon Bouquet', motif: 'balloons' },
-  { key: 'birthday-03-garden-soiree', category: 'birthday', name: 'Garden Soirée', motif: 'florals' },
-  { key: 'birthday-04-gilded-arch', category: 'birthday', name: 'Gilded Arch', motif: 'arch' },
+  { key: 'birthday-05-burgundy-envelope', category: 'birthday', name: 'Burgundy Keepsake', birthdayLayout: 'envelope' },
+  { key: 'birthday-06-sage-ribbon', category: 'birthday', name: 'Sage Ribbon', birthdayLayout: 'sage' },
+  { key: 'birthday-07-velvet-bloom', category: 'birthday', name: 'Velvet Bloom', birthdayLayout: 'floral' },
   { key: 'wedding-01-floral-ivory', category: 'wedding', name: 'Rosewater Heirloom', motif: 'weddingFloral', weddingLayout: 'floral', noFlorals: true },
   { key: 'wedding-02-burgundy-editorial', category: 'wedding', name: 'Burgundy Editorial', motif: 'weddingBurgundy', weddingLayout: 'editorial', noFlorals: true },
   { key: 'wedding-03-sage-gold', category: 'wedding', name: 'Sage & Gilt', motif: 'weddingSageMarble', weddingLayout: 'sage', noFlorals: true },
+  { key: 'anniversary-05-gilded-lilies', category: 'anniversary', name: 'Gilded Lilies', anniversaryLayout: 'lilies' },
+  { key: 'anniversary-06-candlelit-garden', category: 'anniversary', name: 'Candlelit Garden', anniversaryLayout: 'garden' },
+  { key: 'anniversary-07-forever-keepsake', category: 'anniversary', name: 'Forever Keepsake', anniversaryLayout: 'keepsake' },
   { key: 'anniversary-01-gilded-evening', category: 'anniversary', name: 'Gilded Evening', motif: 'deco', dark: true },
   { key: 'anniversary-02-keepsake-hearts', category: 'anniversary', name: 'Keepsake Hearts', motif: 'hearts' },
   { key: 'anniversary-03-evergreen-wreath', category: 'anniversary', name: 'Evergreen Wreath', motif: 'gardenWreath' },
   { key: 'anniversary-04-quiet-vows', category: 'anniversary', name: 'Quiet Vows', motif: 'quietVows' },
-  { key: 'engagement-01-promise-rings', category: 'engagement', name: 'Promise Rings', motif: 'rings' },
-  { key: 'engagement-02-starlit-promise', category: 'engagement', name: 'Starlit Promise', motif: 'sparkle' },
-  { key: 'engagement-03-rose-engraving', category: 'engagement', name: 'Rose Engraving', motif: 'roseGarden' },
-  { key: 'engagement-04-modern-heritage', category: 'engagement', name: 'Modern Heritage', motif: 'africanGeometry' },
+  { key: 'engagement-01-promise-rings', category: 'engagement', name: 'Luxury Engagement', motif: 'engagement', engagementLayout: 'luxury', opts: { style: 'luxury' }, noFlorals: true },
+  { key: 'engagement-02-starlit-promise', category: 'engagement', name: 'Traditional Engagement', motif: 'engagement', engagementLayout: 'traditional', opts: { style: 'traditional' }, noFlorals: true },
+  { key: 'engagement-03-rose-engraving', category: 'engagement', name: 'Floral Engagement', motif: 'engagement', engagementLayout: 'floral', opts: { style: 'floral' }, noFlorals: true },
+  { key: 'engagement-04-modern-heritage', category: 'engagement', name: 'Minimalist Engagement', motif: 'engagement', engagementLayout: 'minimal', opts: { style: 'minimal' }, noFlorals: true },
+  { key: 'engagement-05-modern', category: 'engagement', name: 'Modern Engagement', motif: 'engagement', engagementLayout: 'modern', opts: { style: 'modern' }, noFlorals: true },
+  { key: 'engagement-06-burgundy-gold', category: 'engagement', name: 'Burgundy & Gold', motif: 'engagement', engagementLayout: 'burgundy', opts: { style: 'burgundy' }, noFlorals: true },
+  { key: 'engagement-07-champagne-ivory', category: 'engagement', name: 'Champagne & Ivory', motif: 'engagement', engagementLayout: 'champagne', opts: { style: 'champagne' }, noFlorals: true },
+  { key: 'engagement-08-emerald-gold', category: 'engagement', name: 'Emerald Green & Gold', motif: 'engagement', engagementLayout: 'emerald', opts: { style: 'emerald' }, noFlorals: true },
+  { key: 'engagement-09-blush', category: 'engagement', name: 'Blush Pink Engagement', motif: 'engagement', engagementLayout: 'blush', opts: { style: 'blush' }, noFlorals: true },
+  { key: 'engagement-10-islamic', category: 'engagement', name: 'Islamic Engagement', motif: 'engagement', engagementLayout: 'islamic', opts: { style: 'islamic' }, noFlorals: true },
+  { key: 'engagement-11-classic', category: 'engagement', name: 'Classic Romantic', motif: 'engagement', engagementLayout: 'classic', opts: { style: 'classic' }, noFlorals: true },
+  { key: 'engagement-12-rings', category: 'engagement', name: 'Elegant Rings', motif: 'engagement', engagementLayout: 'rings', opts: { style: 'rings' }, noFlorals: true },
+  { key: 'engagement-13-botanical', category: 'engagement', name: 'Botanical Engagement', motif: 'engagement', engagementLayout: 'botanical', opts: { style: 'botanical' }, noFlorals: true },
+  { key: 'engagement-14-vintage', category: 'engagement', name: 'Vintage Engagement', motif: 'engagement', engagementLayout: 'vintage', opts: { style: 'vintage' }, noFlorals: true },
+  { key: 'engagement-15-satin', category: 'engagement', name: 'Satin Ribbon', motif: 'engagement', engagementLayout: 'satin', opts: { style: 'satin' }, noFlorals: true },
+  { key: 'baby-shower-05-sage-nursery', category: 'baby-shower', name: 'Sage Nursery', babyShowerLayout: 'nursery' },
+  { key: 'baby-shower-06-blush-blossom', category: 'baby-shower', name: 'Blush Blossom', babyShowerLayout: 'blossom' },
+  { key: 'baby-shower-07-ivory-embrace', category: 'baby-shower', name: 'Ivory Embrace', babyShowerLayout: 'embrace' },
   { key: 'baby-shower-01-storybook-bunting', category: 'baby-shower', name: 'Storybook Bunting', motif: 'bunting' },
   { key: 'baby-shower-02-moonlit-lullaby', category: 'baby-shower', name: 'Moonlit Lullaby', motif: 'moonstars' },
   { key: 'baby-shower-03-little-garden', category: 'baby-shower', name: 'Little Garden', motif: 'florals' },
   { key: 'baby-shower-04-soft-arch', category: 'baby-shower', name: 'Soft Arch', motif: 'arch' },
+  { key: 'bridal-shower-05-petal-watercolour', category: 'bridal-shower', name: 'Petal Watercolour', bridalShowerLayout: 'petal' },
+  { key: 'bridal-shower-06-pearl-ribbon', category: 'bridal-shower', name: 'Pearl Ribbon', bridalShowerLayout: 'pearl' },
+  { key: 'bridal-shower-07-blue-botanical', category: 'bridal-shower', name: 'Blue Botanical', bridalShowerLayout: 'blue' },
   { key: 'bridal-shower-01-scalloped-linen', category: 'bridal-shower', name: 'Scalloped Linen', motif: 'scallop' },
   { key: 'bridal-shower-02-blush-botanical', category: 'bridal-shower', name: 'Blush Botanical', motif: 'florals', opts: { flip: true } },
   { key: 'bridal-shower-03-garden-wreath', category: 'bridal-shower', name: 'Garden Wreath', motif: 'gardenWreath' },
   { key: 'bridal-shower-04-rosewater-frame', category: 'bridal-shower', name: 'Rosewater Frame', motif: 'roseGarden' },
-  { key: 'retirement-farewell-01-new-chapter', category: 'retirement-farewell', name: 'A New Chapter', motif: 'sunset' },
-  { key: 'retirement-farewell-02-calm-horizon', category: 'retirement-farewell', name: 'Calm Horizon', motif: 'waves' },
-  { key: 'retirement-farewell-03-garden-gathering', category: 'retirement-farewell', name: 'Garden Gathering', motif: 'florals' },
-  { key: 'retirement-farewell-04-timeless-tribute', category: 'retirement-farewell', name: 'Timeless Tribute', motif: 'quietVows' },
+  { key: 'retirement-farewell-05-editorial', category: 'retirement-farewell', name: 'Modern Editorial', retirementLayout: 'editorial' },
+  { key: 'retirement-farewell-06-burgundy-floral', category: 'retirement-farewell', name: 'Burgundy Heirloom', retirementLayout: 'floral' },
+  { key: 'retirement-farewell-07-sage-botanical', category: 'retirement-farewell', name: 'Sage Botanical', retirementLayout: 'botanical' },
   { key: 'graduation-01-ivory-and-olive', category: 'graduation', name: 'Ivory & Olive', motif: 'graduation', opts: { layout: 'minimal-luxury' }, graduationLayout: 'minimal-luxury', noFlorals: true },
   { key: 'graduation-02-the-tassel', category: 'graduation', name: 'The Tassel', motif: 'graduation', opts: { layout: 'modern-celebration' }, graduationLayout: 'modern-celebration', noFlorals: true },
   { key: 'graduation-03-navy-honours', category: 'graduation', name: 'Navy Honours', motif: 'graduation', opts: { layout: 'navy-party' }, graduationLayout: 'navy-party', noFlorals: true },
@@ -634,6 +714,9 @@ const DESIGNS = [
   { key: 'send-off-02-open-horizon', category: 'send-off', name: 'Open Horizon', motif: 'waves', opts: { flip: true } },
   { key: 'send-off-03-blooming-beginnings', category: 'send-off', name: 'Blooming Beginnings', motif: 'florals' },
   { key: 'send-off-04-woven-paths', category: 'send-off', name: 'Woven Paths', motif: 'africanGeometry' },
+  { key: 'confirmation-05-crimson-dove', category: 'confirmation', name: 'Crimson Dove', confirmationLayout: 'crimson' },
+  { key: 'confirmation-06-gilded-lilies', category: 'confirmation', name: 'Gilded Lilies', confirmationLayout: 'gilded' },
+  { key: 'confirmation-07-rosary-grace', category: 'confirmation', name: 'Rosary Grace', confirmationLayout: 'rosary' },
   { key: 'confirmation-01-morning-grace', category: 'confirmation', name: 'Morning Grace', motif: 'cross' },
   { key: 'confirmation-02-evening-grace', category: 'confirmation', name: 'Evening Grace', motif: 'cross', dark: true },
   { key: 'confirmation-03-lily-and-light', category: 'confirmation', name: 'Lily & Light', motif: 'florals' },
@@ -788,17 +871,46 @@ function weddingPreview(P, design) {
   </g>`;
 }
 
+function previewEventDetails(top, ink, accent) {
+  const event = {
+    category: 'engagement', eventName: 'Celebration', eventDate: new Date('2027-07-18T13:00:00Z'),
+    venue: 'THE GRAND HALL', venueAddress: 'DAR ES SALAAM', cardLanguage: 'en',
+  };
+  const design = defaultDesign(event);
+  return `<g transform="translate(0 ${top - 700})">${design.elements
+    .filter((element) => element.id.startsWith('detail-') || ['eventDate', 'venue', 'venueAddress'].includes(element.binding))
+    .map((element) => {
+      const styled = { ...element, color: element.id.startsWith('detail-') && !element.datePart ? accent : ink };
+      return CardDesign.element(styled, element.datePart ? CardDesign.formatDatePart(element.text, element.datePart, element.dateLocale) : undefined, scriptTextPath);
+    }).join('')}</g>`;
+}
+
+function engagementPreview(P) {
+  const ink = '#382b2d';
+  const text = (value, y, size, spacing = 0) => `<text x="540" y="${y}" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="${size}" letter-spacing="${spacing}">${value}</text>`;
+  return `<g>
+    ${text('TOGETHER WITH OUR FAMILIES', 230, 20, 2)}
+    ${text('ENGAGEMENT', 330, 26, 4)}
+    ${scriptTextPath('Amina', { x: 540, y: 420, size: 80, fill: P.deep })}
+    ${text('&amp;', 470, 26)}
+    ${scriptTextPath('Baraka', { x: 540, y: 545, size: 80, fill: P.deep })}
+    ${text('WITH JOY, WE INVITE YOU', 650, 16, 2)}
+    ${previewEventDetails(745, ink, P.deep)}
+    ${text('RSVP BY 15 JUNE', 1020, 17, 2)}
+    <rect x="375" y="1140" width="260" height="260" fill="#fff" stroke="#b7975a"/>
+    <path d="M398 1163h68v68h-68zm148 0h68v68h-68zm-148 148h68v68h-68z" fill="${ink}"/>
+    ${text('DIGIFY', 1285, 28, 1).replace('x="540"', 'x="735"')}
+  </g>`;
+}
+
 function graduationPreview(P, design) {
   const layout = design.graduationLayout;
   const center = 540;
   const ink = layout === 'navy-party' ? '#18243a' : '#25231f';
   const gold = '#a27a39';
   const dateY = layout === 'minimal-luxury' ? 1000 : layout === 'modern-celebration' ? 960 : 1035;
-  const info = `<path d="M265 ${dateY - 30}v132m275-132v132m275-132v132" stroke="${gold}" stroke-opacity=".46"/>
-    ${[['DATE', '24 JUNE 2026'], ['TIME', '4:00 PM'], ['VENUE', 'THE GRAND HALL']].map(([label, value], index) =>
-    `<text x="${265 + index * 275}" y="${dateY}" text-anchor="middle" fill="${gold}" font-family="Georgia,serif" font-size="16" letter-spacing="2">${label}</text>
-     <text x="${265 + index * 275}" y="${dateY + 36}" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="16">${value}</text>`).join('')}
-    <text x="${center}" y="${dateY + 145}" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="15" letter-spacing="3">RSVP BY 15 JUNE · +255 712 345 678</text>`;
+  const info = `${previewEventDetails(dateY - 55, ink, gold)}
+    <text x="${center}" y="${dateY + 180}" text-anchor="middle" fill="${ink}" font-family="Georgia,serif" font-size="15" letter-spacing="3">RSVP BY 15 JUNE · +255 712 345 678</text>`;
   const script = (text, y, size, fill = ink) => scriptTextPath(text, { x: center, y, size, fill });
   let artwork;
 
@@ -837,8 +949,31 @@ function graduationPreview(P, design) {
 function renderDesign(key, accent, { preview = false } = {}) {
   const design = BY_KEY[key] || DESIGNS[0];
   const color = HEX_RE.test(accent || '') ? accent : CATEGORY_COLORS[design.category];
+  if (design.anniversaryLayout || design.babyShowerLayout || design.birthdayLayout || design.bridalShowerLayout || design.confirmationLayout || design.retirementLayout) {
+    const example = {
+      eventName: design.retirementLayout || design.confirmationLayout || design.bridalShowerLayout ? 'Amara Mushi' : design.birthdayLayout ? "Amara's Birthday" : design.babyShowerLayout ? 'A Celebration for Amara' : 'Amara & Elias',
+      eventDate: new Date('2027-07-18T13:00:00Z'),
+      venue: 'The Garden', venueAddress: 'Dar es Salaam', cardLanguage: 'en', accentColor: color,
+      ...(design.retirementLayout ? { rsvpDetails: 'RSVP by 1 July' } : {}),
+    };
+    const canvas = design.retirementLayout ? retirementDesign(example, design.key) : design.confirmationLayout ? confirmationDesign(example, design.key) : design.bridalShowerLayout ? bridalShowerDesign(example, design.key) : design.birthdayLayout ? birthdayDesign(example, design.key) :
+      design.babyShowerLayout ? babyShowerDesign(example, design.key) : anniversaryDesign(example, design.key);
+    return {
+      svg: preview
+        ? CardDesign.svg(canvas, valuesForEvent(example, true), true, scriptTextPath)
+        : CardDesign.svg({ ...canvas, elements: canvas.elements.filter((element) => element.type === 'asset') }, {}, false, scriptTextPath, { showGuest: false }),
+      textColor: '#514136',
+      dark: false,
+    };
+  }
+  const engagementColors = {
+    luxury: '#78253b', traditional: '#78253b', floral: '#963c51', burgundy: '#78253b',
+    champagne: '#a1845f', emerald: '#315b46', blush: '#b66d80', botanical: '#66816a', satin: '#78253b',
+  };
   const designColor = design.graduationLayout
     ? '#9a763c'
+    : design.engagementLayout && color === CATEGORY_COLORS.engagement
+      ? engagementColors[design.engagementLayout] || color
     : design.weddingLayout === 'sage'
     ? '#536f5d'
     : design.weddingLayout === 'editorial'
@@ -872,14 +1007,14 @@ function renderDesign(key, accent, { preview = false } = {}) {
       <stop offset=".52" stop-color="#d8e5d7"/><stop offset=".76" stop-color="#78957f"/>
       <stop offset="1" stop-color="#dce8dd"/>
     </linearGradient>`;
-  const paperFill = design.graduationLayout ? '#faf7ef' : design.weddingLayout === 'editorial' ? '#fffefd' : design.weddingLayout === 'sage' ? '#fffefa' : P.bg;
+  const paperFill = design.graduationLayout ? '#faf7ef' : design.engagementLayout ? '#faf6ee' : design.weddingLayout === 'editorial' ? '#fffefd' : design.weddingLayout === 'sage' ? '#fffefa' : P.bg;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <defs>${paperTexture}</defs>
     <rect width="${W}" height="${H}" fill="${paperFill}"/>
     ${art}
     ${flowers}
     <rect width="${W}" height="${H}" fill="url(#paperGrain)" opacity=".7"/>
-    ${preview ? design.graduationLayout ? graduationPreview(P, design) : design.weddingLayout ? weddingPreview(P, design) : placeholders(P, design) : ''}
+    ${preview ? design.engagementLayout ? engagementPreview(P) : design.graduationLayout ? graduationPreview(P, design) : design.weddingLayout ? weddingPreview(P, design) : placeholders(P, design) : ''}
   </svg>`;
   return { svg, textColor: P.text, dark: P.dark };
 }

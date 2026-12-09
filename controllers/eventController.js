@@ -9,6 +9,8 @@ const { appUrl } = require('../services/cardGeneratorService');
 const { deleteEvent: removeEvent, removeCustomBackground } = require('../services/eventDeletionService');
 const { BY_KEY, CATEGORY_COLORS, SWATCHES, HEX_RE, renderDesign } = require('../services/templateDesigns');
 const { startCardJob, isEventBusy } = require('./guestController');
+const { defaultDesign, valuesForEvent, validateAndUpdates } = require('../services/canvasDesignService');
+const CardDesign = require('../public/js/card-design');
 const { packages } = require('../services/packageCatalog');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const {
@@ -172,8 +174,8 @@ exports.createEvent = async (req, res) => {
       (category === 'graduation' && (!graduateName || !Number.isInteger(graduationYear) || graduationYear < 1900 || graduationYear > 2200))) {
     return fail(422, 'Enter the graduate name and a valid graduation year from 1900 to 2200.');
   }
-  if (category === 'wedding' && (!brideName || !groomName)) {
-    return fail(422, 'Enter both the bride and groom names for a wedding invitation.');
+  if (['wedding', 'engagement'].includes(category) && (!brideName || !groomName)) {
+    return fail(422, 'Enter both couple names for this invitation.');
   }
   if (!eventDate) return fail(422, 'Please provide a valid event date and time.');
   if (!HEX_RE.test(accentColor)) return fail(422, 'Pick a valid card colour.');
@@ -440,7 +442,7 @@ exports.updateEvent = async (req, res) => {
       (req.event.category === 'graduation' && (!graduateName || !Number.isInteger(graduationYear) || graduationYear < 1900 || graduationYear > 2200))) {
     return fail(422, 'Enter the graduate name and a valid graduation year from 1900 to 2200.');
   }
-  if (req.event.category === 'wedding' && Boolean(brideName) !== Boolean(groomName)) {
+  if (['wedding', 'engagement'].includes(req.event.category) && Boolean(brideName) !== Boolean(groomName)) {
     return fail(422, 'Enter both names or leave both couple-name fields blank.');
   }
   if (!validDateFormat || !eventDate || formatLocalEatInput(eventDate) !== eventDateValue) {
@@ -498,6 +500,8 @@ exports.updateEvent = async (req, res) => {
   const oldLogoUrl = req.event.personalLogoUrl;
   const customBackgroundUrl = backgroundFile ? `/uploads/${backgroundFile.filename}` : keepCustomBackground ? oldBackgroundUrl : null;
   const personalLogoUrl = logoFile ? `/uploads/${logoFile.filename}` : removeLogo ? null : oldLogoUrl;
+  const templateChanged = (template?.id || null) !== (req.event.templateId || null) ||
+    customBackgroundUrl !== oldBackgroundUrl;
   try {
     await req.event.update({
       eventName,
@@ -526,6 +530,7 @@ exports.updateEvent = async (req, res) => {
       textPosition,
       letterSpacing,
       typographySettings: typography.settings,
+      canvasDesign: templateChanged ? null : req.event.canvasDesign,
       dressCodeColor1: dressCodeEnabled ? dressCodeColor1 : null,
       dressCodeColor2: dressCodeEnabled ? dressCodeColor2 : null,
       templateId: template?.id || null,
@@ -567,9 +572,62 @@ exports.updateAppearance = async (req, res) => {
   if (req.event.customBackgroundUrl) {
     return res.status(422).json({ ok: false, message: 'This event uses your own background image, so the colour setting does not apply.' });
   }
+  if (req.event.canvasDesign) {
+    return res.status(422).json({ ok: false, message: 'Change colours in the card design studio or restore the original template first.' });
+  }
   await req.event.update({ accentColor });
   startCardJob(req.event, true);
   res.json({ ok: true, message: 'Colour updated. Re-creating all cards…' });
+};
+
+exports.getCanvasDesign = async (req, res) => {
+  let event = req.event;
+  const designKey = event.template?.designKey || (event.category === 'anniversary' ? 'anniversary-05-gilded-lilies' :
+    event.category === 'baby-shower' ? 'baby-shower-05-sage-nursery' :
+      event.category === 'birthday' ? 'birthday-05-burgundy-envelope' :
+        event.category === 'bridal-shower' ? 'bridal-shower-05-petal-watercolour' :
+          event.category === 'confirmation' ? 'confirmation-05-crimson-dove' :
+            event.category === 'retirement-farewell' ? 'retirement-farewell-05-editorial' : '');
+  if (!event.canvasDesign && !event.customBackgroundUrl && (BY_KEY[designKey]?.anniversaryLayout || BY_KEY[designKey]?.babyShowerLayout || BY_KEY[designKey]?.birthdayLayout || BY_KEY[designKey]?.bridalShowerLayout || BY_KEY[designKey]?.confirmationLayout || BY_KEY[designKey]?.retirementLayout)) {
+    const owner = await User.findByPk(event.userId, { attributes: ['invitationContactName', 'invitationContactPhone'] });
+    if (!owner) throw new Error(`Account ${event.userId} was not found while loading the invitation design.`);
+    event = { ...event.get({ plain: true }), invitationContactName: owner.invitationContactName, invitationContactPhone: owner.invitationContactPhone };
+  }
+  const design = event.canvasDesign || defaultDesign(event);
+  if (!CardDesign.validate(design)) throw new Error('Saved canvas design is invalid.');
+  const values = valuesForEvent(req.event);
+  res.json({ ok: true, values, design: { ...design, elements: design.elements.map((element) =>
+    element.binding ? { ...element, text: values[element.binding] } : element) } });
+};
+
+exports.saveCanvasDesign = async (req, res) => {
+  if (await isEventBusy(req.event.id)) {
+    return res.status(409).json({ ok: false, message: 'Wait for the current card or message job to finish before saving.' });
+  }
+  const { design } = req.body || {};
+  const result = validateAndUpdates(design);
+  if (result.error) return res.status(422).json({ ok: false, message: result.error });
+  const bride = result.updates.brideName === undefined ? req.event.brideName : result.updates.brideName;
+  const groom = result.updates.groomName === undefined ? req.event.groomName : result.updates.groomName;
+  const graduate = result.updates.graduateName === undefined ? req.event.graduateName : result.updates.graduateName;
+  if (['wedding', 'engagement'].includes(req.event.category) && Boolean(bride) !== Boolean(groom)) {
+    return res.status(422).json({ ok: false, message: 'Enter both partner names or leave both blank.' });
+  }
+  if (req.event.category === 'graduation' && !graduate) {
+    return res.status(422).json({ ok: false, message: 'Enter the graduate name.' });
+  }
+  await req.event.update({ ...result.updates, canvasDesign: design });
+  startCardJob(req.event, true);
+  return res.json({ ok: true, message: 'Design saved. Guest cards are being recreated.' });
+};
+
+exports.deleteCanvasDesign = async (req, res) => {
+  if (await isEventBusy(req.event.id)) {
+    return res.status(409).json({ ok: false, message: 'Wait for the current card or message job to finish before restoring the template.' });
+  }
+  await req.event.update({ canvasDesign: null });
+  startCardJob(req.event, true);
+  return res.json({ ok: true, message: 'Original template restored. Guest cards are being recreated.' });
 };
 
 /** GET /template-preview/:key?color=#rrggbb — public SVG thumbnail of a design in a given colour. */
@@ -578,8 +636,8 @@ exports.previewDesign = (req, res) => {
   if (!design) return res.status(404).type('text/plain').send('Unknown design');
   const requestedColor = sanitizeText(req.query.color);
   const color = HEX_RE.test(requestedColor) ? requestedColor : CATEGORY_COLORS[design.category];
-  const { svg } = renderDesign(design.key, color, { preview: true });
-  res.set({ 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-cache' });
+  const { svg } = renderDesign(design.key, color, { preview: req.query.background !== '1' });
+  res.set({ 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
   res.send(svg);
 };
 

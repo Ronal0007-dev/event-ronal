@@ -8,6 +8,21 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+  const startupLoader = $('#startupLoader');
+  if (startupLoader) {
+    let alreadyShown = false;
+    try {
+      alreadyShown = sessionStorage.getItem('digify-startup-shown') === '1';
+      sessionStorage.setItem('digify-startup-shown', '1');
+    } catch (error) {
+      console.warn('Startup animation preference could not be saved:', error.message);
+    }
+    if (!alreadyShown) {
+      startupLoader.hidden = false;
+      setTimeout(() => { startupLoader.hidden = true; }, 2000);
+    }
+  }
+
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -25,8 +40,20 @@
     t.show();
   }
 
+  const pendingGets = new Map();
+  function api(url, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    if (method !== 'GET' || options.body !== undefined || options.form) return apiRequest(url, options);
+    if (pendingGets.has(url)) return pendingGets.get(url);
+    const request = apiRequest(url, options).finally(() => {
+      if (pendingGets.get(url) === request) pendingGets.delete(url);
+    });
+    pendingGets.set(url, request);
+    return request;
+  }
+
   /** fetch wrapper: JSON in/out, throws Error(message) on failure, redirects to /login on 401 */
-  async function api(url, { method = 'GET', body, form } = {}) {
+  async function apiRequest(url, { method = 'GET', body, form } = {}) {
     const init = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (form) {
       init.body = form;
@@ -55,6 +82,7 @@
       err.data = data;
       throw err;
     }
+    if (method.toUpperCase() !== 'GET') pendingGets.clear();
     return data;
   }
 
@@ -203,6 +231,26 @@
           const whatsapp = form.closest('.admin-user-card').querySelector('[data-admin-whatsapp-credits]');
           if (sms) sms.textContent = result.smsCredits;
           if (whatsapp) whatsapp.textContent = result.whatsappCredits;
+          const list = form.closest('.admin-user-card').querySelector('[data-admin-packages]');
+          const existing = Array.from(list.querySelectorAll('[data-package-code]'))
+            .find((item) => item.dataset.packageCode === result.package.code && item.dataset.packageName === result.package.name && item.dataset.packageStatus === 'GRANTED');
+          if (existing) {
+            const count = existing.querySelector('[data-package-count]');
+            count.textContent = ` ${Number(count.textContent) + 1}`;
+          } else {
+            list.querySelector('[data-no-packages]')?.remove();
+            const item = document.createElement('li');
+            item.dataset.packageCode = result.package.code;
+            item.dataset.packageName = result.package.name;
+            item.dataset.packageStatus = 'GRANTED';
+            const name = document.createElement('span');
+            name.textContent = result.package.name;
+            const count = document.createElement('span');
+            count.dataset.packageCount = '';
+            count.textContent = ' 1';
+            item.append(name, ' · Granted ·', count);
+            list.appendChild(item);
+          }
           select.value = '';
         } catch (error) {
           resultBox.textContent = error.message;
@@ -297,15 +345,23 @@
     }
     function setWeddingFields(category) {
       const isWedding = category === 'wedding';
+      const isEngagement = category === 'engagement';
+      const isCouple = isWedding || isEngagement;
       const isGraduation = category === 'graduation';
-      $('#eventWeddingFields').classList.toggle('d-none', !isWedding);
+      $('#eventWeddingFields').classList.toggle('d-none', !isCouple);
       $('#eventNonWeddingFields').classList.toggle('d-none', isWedding || isGraduation);
       $('#eventGraduationFields').classList.toggle('d-none', !isGraduation);
-      $$('[data-wedding-required]').forEach((input) => { input.required = isWedding; });
+      $$('[data-wedding-required]').forEach((input) => { input.required = isCouple; });
       $$('[data-graduation-required]').forEach((input) => { input.required = isGraduation; });
-      $('#eventName').placeholder = isWedding ? 'e.g. Wedding Celebration' : isGraduation ? 'e.g. Graduation Celebration' : "e.g. Juma & Neema's celebration";
+      $('#brideNameLabel').textContent = isEngagement ? "First partner's name" : "Bride's name";
+      $('#groomNameLabel').textContent = isEngagement ? "Second partner's name" : "Groom's name";
+      $('#hostFamilyLabel').textContent = isEngagement ? 'Opening quotation (optional)' : 'Family / hosts (optional)';
+      $('#receptionDetailsLabel').textContent = isEngagement ? 'Closing message (optional)' : 'Reception details (optional)';
+      $('#hostFamily').placeholder = isEngagement ? 'A quotation or verse meaningful to you' : 'Together with their families';
+      $('#receptionDetails').placeholder = isEngagement ? 'Your presence will make this occasion special.' : 'Reception follows at the same venue';
+      $('#eventName').placeholder = isWedding ? 'e.g. Wedding Celebration' : isEngagement ? 'e.g. Engagement Celebration' : isGraduation ? 'e.g. Graduation Celebration' : "e.g. Juma & Neema's celebration";
       if (!form.elements.eventNameFont.dataset.userChosen) {
-        form.elements.eventNameFont.value = isWedding || isGraduation ? 'script' : 'editorial';
+        form.elements.eventNameFont.value = isCouple || isGraduation ? 'script' : 'editorial';
       }
       if (!form.elements.titleFont.dataset.userChosen) {
         form.elements.titleFont.value = isGraduation ? 'script' : 'editorial';
@@ -426,7 +482,7 @@
     const root = $('#eventPage');
     const eventId = root.dataset.eventId;
     const base = `/api/events/${eventId}`;
-    const PAGE_SIZE = 50;
+    const PAGE_SIZE = 20;
 
     const state = { guests: [], busy: {}, page: 1, query: '', selected: new Set(), timer: null };
 
@@ -445,6 +501,9 @@
     }
 
     function render() {
+      const cardError = $('#cardGenerationError');
+      cardError.textContent = state.busy.cardError || '';
+      cardError.classList.toggle('d-none', !state.busy.cardError);
       const list = filtered();
       const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
       state.page = Math.min(state.page, pages);
@@ -461,7 +520,7 @@
               <td><input class="form-check-input row-check" type="checkbox" value="${g.id}" ${state.selected.has(g.id) ? 'checked' : ''} aria-label="Select ${esc(g.guestName)}"></td>
               <td class="fw-semibold">${esc(g.guestName)}</td>
               <td class="text-nowrap">+${esc(g.phoneNumber)}</td>
-              <td>${g.cardUrl ? `<img class="card-thumb" src="${esc(g.cardUrl)}" alt="Card for ${esc(g.guestName)}" data-card="${esc(g.cardUrl)}" data-name="${esc(g.guestName)}" loading="lazy">` : '<span class="status-pill st-PENDING"><span class="spinner-border spinner-border-sm"></span> Pending</span>'}
+              <td>              ${g.cardUrl ? `<img class="card-thumb" src="${esc(g.cardUrl)}" alt="Card for ${esc(g.guestName)}" data-card="${esc(g.cardUrl)}" data-name="${esc(g.guestName)}" loading="lazy">` : state.busy.cardError ? '<span class="status-pill st-FAILED">Generation failed</span>' : '<span class="status-pill st-PENDING"><span class="spinner-border spinner-border-sm"></span> Pending</span>'}
                 <span class="badge text-bg-light border ms-1">${esc(g.cardType)}</span></td>
               <td>${pill(g.smsStatus)}</td>
               <td>${pill(g.whatsappStatus)}</td>
@@ -515,7 +574,7 @@
       }
       const active =
         state.busy.cards || state.busy.sending ||
-        state.guests.some((g) => !g.cardUrl || g.smsStatus === 'PENDING' || g.whatsappStatus === 'PENDING');
+        state.guests.some((g) => (!g.cardUrl && !state.busy.cardError) || g.smsStatus === 'PENDING' || g.whatsappStatus === 'PENDING');
       state.timer = setTimeout(refresh, active ? 2500 : 20000);
     }
 
@@ -618,15 +677,19 @@
     });
 
     /* ---- generate cards ---- */
-    $('#btnGenerate').addEventListener('click', async () => {
-      const regenerate = state.guests.length > 0 && state.guests.every((g) => g.cardUrl);
-      if (regenerate && !window.confirm('All cards already exist. Regenerate every card (e.g. after changing event details)?')) return;
+    const generateButton = $('#btnGenerate');
+    generateButton.addEventListener('click', async () => {
+      const regenerate = Boolean(state.busy.cardError) || (state.guests.length > 0 && state.guests.every((g) => g.cardUrl));
+      if (regenerate && !state.busy.cardError && !window.confirm('All cards already exist. Regenerate every card (e.g. after changing event details)?')) return;
+      generateButton.disabled = true;
       try {
         const r = await api(`${base}/generate-cards`, { method: 'POST', body: { force: regenerate } });
         toast(r.message, r.started ? 'success' : 'warning');
         refresh();
       } catch (e) {
         toast(e.message, 'danger');
+      } finally {
+        generateButton.disabled = false;
       }
     });
 
@@ -755,7 +818,10 @@
       $('#studioPreviewGraduationClosing').classList.toggle('d-none', !graduationClosing);
       $('#studioPreviewCouple').textContent = brideName && groomName ? `${brideName} & ${groomName}` : '';
       $('#studioPreviewCouple').classList.toggle('d-none', !(brideName && groomName));
-      const invitationWording = hostFamily || familyDescription;
+      const isEngagement = $('#studioCard').dataset.category === 'engagement';
+      $('#studioPreviewQuotation').textContent = isEngagement ? hostFamily : '';
+      $('#studioPreviewQuotation').classList.toggle('d-none', !isEngagement || !hostFamily);
+      const invitationWording = isEngagement ? familyDescription : hostFamily || familyDescription;
       $('#studioPreviewFamily').textContent = invitationWording;
       $('#studioPreviewFamily').classList.toggle('d-none', !invitationWording);
       $('#studioPreviewReception').textContent = reception;
@@ -811,7 +877,7 @@
       applyTypography('#studioPreviewYear', 'title');
       applyTypography('#studioPreviewGraduationMessage', 'details');
       applyTypography('#studioPreviewGraduationClosing', 'details');
-      ['#studioPreviewFamily', '#studioPreviewReception', '#studioPreviewGuest', '#studioPreviewDate', '#studioPreviewVenue', '#studioPreviewVenueAddress', '#studioPreviewRsvp'].forEach((selector) => {
+      ['#studioPreviewQuotation', '#studioPreviewFamily', '#studioPreviewReception', '#studioPreviewGuest', '#studioPreviewDate', '#studioPreviewVenue', '#studioPreviewVenueAddress', '#studioPreviewRsvp'].forEach((selector) => {
         applyTypography(selector, 'details');
       });
       const logoUrl = studioLogoObjectUrl || (storedLogoUrl && !$('#removePersonalLogo')?.checked ? storedLogoUrl : null);
@@ -826,7 +892,9 @@
       } else if (selectedTemplate && selectedTemplate.value !== 'custom') {
         const templateImage = selectedTemplate.nextElementSibling?.querySelector('img');
         if (templateImage) {
-          studioPreviewImage.src = templateImage.src;
+          const previewUrl = new URL(templateImage.src, window.location.origin);
+          if (isEngagement && previewUrl.pathname.startsWith('/template-preview/')) previewUrl.searchParams.set('background', '1');
+          studioPreviewImage.src = previewUrl.toString();
         }
       }
     };

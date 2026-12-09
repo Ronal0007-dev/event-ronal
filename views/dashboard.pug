@@ -217,16 +217,16 @@ block content
                     p.small.text-muted.mb-3 These details appear in the invitation design.
                   .event-field-row
                     .event-field
-                      label.form-label(for='brideName') Bride's name
+                      label.form-label#brideNameLabel(for='brideName') Bride's name
                       input#brideName.form-control(type='text' name='brideName' maxlength='120' placeholder='e.g. Amina' data-wedding-required)
                     .event-field
-                      label.form-label(for='groomName') Groom's name
+                      label.form-label#groomNameLabel(for='groomName') Groom's name
                       input#groomName.form-control(type='text' name='groomName' maxlength='120' placeholder='e.g. Baraka' data-wedding-required)
                   .event-field
-                    label.form-label(for='hostFamily') Family / hosts #[span.text-muted (optional)]
+                    label.form-label#hostFamilyLabel(for='hostFamily') Family / hosts (optional)
                     input#hostFamily.form-control(type='text' name='hostFamily' maxlength='180' placeholder='Together with their families')
                   .event-field
-                    label.form-label(for='receptionDetails') Reception details #[span.text-muted (optional)]
+                    label.form-label#receptionDetailsLabel(for='receptionDetails') Reception details (optional)
                     input#receptionDetails.form-control(type='text' name='receptionDetails' maxlength='255' placeholder='Reception follows at the same venue')
                 .event-non-wedding-fields#eventNonWeddingFields
                   .event-field

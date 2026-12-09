@@ -30,6 +30,9 @@ router.patch(
 );
 router.delete('/events/:id', loadAccessibleEvent, events.deleteEvent);
 router.patch('/events/:id/appearance', loadAccessibleEvent, events.updateAppearance);
+router.get('/events/:id/canvas-design', loadAccessibleEvent, events.getCanvasDesign);
+router.put('/events/:id/canvas-design', loadAccessibleEvent, events.saveCanvasDesign);
+router.delete('/events/:id/canvas-design', loadAccessibleEvent, events.deleteCanvasDesign);
 router.get('/events/:id/stats', loadAccessibleEvent, events.stats);
 
 // Guests

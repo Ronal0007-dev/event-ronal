@@ -6,7 +6,7 @@ const ExcelJS = require('exceljs');
 const { sequelize, User, Guest, DeliveryLog, MessageJob } = require('../models');
 const { normalizeTzPhone } = require('../utils/phone');
 const { formatShortDateTime } = require('../utils/format');
-const { generateCard, deleteCardFile, cardPageUrl, resolveCardUrl } = require('../services/cardGeneratorService');
+const { generateCard, deleteCardFile, cardPageUrl, resolveCardUrl, cardVersion } = require('../services/cardGeneratorService');
 const { ensureGuestCard, isCurrentCard } = require('../services/guestCardService');
 const { enqueueMessage, eventHasPendingJobs } = require('../services/messageQueueService');
 const objectStorage = require('../services/objectStorageService');
@@ -18,6 +18,8 @@ const HONORIFICS = ['Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs'];
 
 /* in-memory guards so a long job is never started twice for the same event (single-process deployment) */
 const runningCardJobs = new Set();
+const cardJobErrors = new Map();
+const cardFailureMessage = 'Some cards could not be generated. Select Generate cards to retry; check server logs if the problem persists.';
 exports.isEventBusy = async (eventId) => runningCardJobs.has(eventId) || eventHasPendingJobs(eventId);
 
 const newToken = () => crypto.randomUUID();
@@ -57,12 +59,12 @@ async function mapLimit(items, limit, worker) {
 
 exports.list = async (req, res) => {
   const guests = await Guest.findAll({ where: { eventId: req.event.id }, order: [['guestName', 'ASC']] });
-  if (guests.some((guest) => !isCurrentCard(guest.generatedCardUrl))) startCardJob(req.event, false);
+  if (!cardJobErrors.has(req.event.id) && guests.some((guest) => !isCurrentCard(guest.generatedCardUrl, req.event.category))) startCardJob(req.event, false);
   const [sending, serializedGuests] = await Promise.all([
     eventHasPendingJobs(req.event.id),
     Promise.all(guests.map(serializeGuest)),
   ]);
-  const busy = { cards: runningCardJobs.has(req.event.id), sending };
+  const busy = { cards: runningCardJobs.has(req.event.id), sending, cardError: cardJobErrors.get(req.event.id) || null };
   res.json({ ok: true, guests: serializedGuests, busy });
 };
 
@@ -82,6 +84,7 @@ exports.add = async (req, res) => {
     await ensureGuestCard(guest, req.event);
   } catch (err) {
     console.error('[cards] generation failed for new guest:', err.message);
+    cardJobErrors.set(req.event.id, cardFailureMessage);
   }
   res.status(201).json({ ok: true, guest: await serializeGuest(guest) });
 };
@@ -182,13 +185,14 @@ exports.bulkUpload = async (req, res) => {
 function startCardJob(event, force) {
   if (runningCardJobs.has(event.id)) return false;
   runningCardJobs.add(event.id);
+  cardJobErrors.delete(event.id);
   (async () => {
     try {
       const where = { eventId: event.id };
       if (!force) {
         where[Op.or] = [
           { generatedCardUrl: null },
-          { generatedCardUrl: { [Op.notLike]: '%-v22-%.jpg' } },
+          { generatedCardUrl: { [Op.notLike]: `%-${cardVersion(event.category)}-%.jpg` } },
           objectStorage.isEnabled()
             ? { generatedCardUrl: { [Op.notLike]: 's3://%' } }
             : { generatedCardUrl: { [Op.like]: 's3://%' } },
@@ -209,10 +213,12 @@ function startCardJob(event, force) {
           if (oldCardUrl && oldCardUrl !== url) await deleteCardFile(oldCardUrl);
         } catch (err) {
           console.error(`[cards] guest ${guest.id} failed:`, err.message);
+          cardJobErrors.set(event.id, cardFailureMessage);
         }
       });
     } catch (err) {
       console.error(`[cards] event ${event.id} card job failed:`, err.message);
+      cardJobErrors.set(event.id, cardFailureMessage);
     } finally {
       runningCardJobs.delete(event.id);
     }

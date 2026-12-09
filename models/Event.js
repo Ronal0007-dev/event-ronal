@@ -39,6 +39,19 @@ const Event = sequelize.define(
     textPosition: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     letterSpacing: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     typographySettings: { type: DataTypes.JSON, allowNull: true },
+    canvasDesign: {
+      type: DataTypes.JSON,
+      allowNull: true,
+      get() {
+        const value = this.getDataValue('canvasDesign');
+        if (typeof value !== 'string') return value;
+        try {
+          return JSON.parse(value);
+        } catch (error) {
+          throw new Error('Saved canvas design contains invalid JSON.', { cause: error });
+        }
+      },
+    },
     customBackgroundUrl: { type: DataTypes.STRING(255), allowNull: true },
     personalLogoUrl: { type: DataTypes.STRING(255), allowNull: true },
     status: { type: DataTypes.ENUM('DRAFT', 'ACTIVE', 'COMPLETED'), allowNull: false, defaultValue: 'ACTIVE' },

@@ -15,7 +15,7 @@ function defaultTypographySettings(category) {
   if (category === 'graduation') {
     settings.title = { font: 'script', size: 30, format: 'title-case', weight: 'regular' };
   }
-  if (category === 'wedding' || category === 'graduation') {
+  if (['wedding', 'engagement', 'graduation'].includes(category)) {
     settings.eventName.font = 'script';
     settings.eventName.weight = 'regular';
   }
@@ -32,7 +32,7 @@ function getTypographySettings(event) {
     title: { ...defaults.title, font: event?.category === 'graduation' ? 'script' : legacyFont, size: Math.round(defaults.title.size * legacyScale) },
     eventName: {
       ...defaults.eventName,
-      font: ['wedding', 'graduation'].includes(event?.category) ? 'script' : legacyFont,
+      font: ['wedding', 'engagement', 'graduation'].includes(event?.category) ? 'script' : legacyFont,
       size: Math.round(defaults.eventName.size * legacyScale),
     },
     details: { ...defaults.details, font: legacyFont, size: Math.round(defaults.details.size * legacyScale) },

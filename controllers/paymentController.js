@@ -233,7 +233,7 @@ exports.grantPackage = async (req, res) => {
       return { smsCredits: user.smsCredits, whatsappCredits: user.whatsappCredits };
     });
 
-    return res.json({ ok: true, message: `${item.name} credits granted without payment.`, ...credits });
+    return res.json({ ok: true, message: `${item.name} credits granted without payment.`, package: { code: item.code, name: item.name }, ...credits });
   } catch (error) {
     if (error.status === 404) return res.status(404).json({ ok: false, message: error.message });
     throw error;

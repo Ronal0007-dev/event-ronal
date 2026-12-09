@@ -104,6 +104,16 @@ block content
                     b WhatsApp credits
                     strong(data-admin-whatsapp-credits)= account.whatsappCredits
               .admin-grant-panel
+                .admin-package-history
+                  b Packages received
+                  ul.admin-package-list(data-admin-packages)
+                    each item in account.purchasedPackages
+                      li(data-package-code=item.code data-package-name=item.name data-package-status=item.status)
+                        span= item.name
+                        |  · #{item.status === 'GRANTED' ? 'Granted' : 'Purchased'} ·
+                        span(data-package-count)= ' ' + item.count
+                    if !account.purchasedPackages.length
+                      li.text-muted(data-no-packages) No completed purchases or grants.
                 form.admin-package-grant-form(data-user-id=account.id)
                   label.form-label(for=`grant-package-${account.id}`) Grant a package (no payment)
                   .admin-grant-controls

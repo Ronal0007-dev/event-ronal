@@ -1,0 +1,99 @@
+link(rel='stylesheet' href='/css/canvas-editor.css')
+.modal.fade#canvasEditorModal(tabindex='-1' aria-hidden='true')
+  .modal-dialog.modal-fullscreen
+    .modal-content.canvas-editor
+      .modal-header
+        div
+          h2.modal-title.h5 Card design studio
+          p.small.text-muted.mb-0 Birthday, retirement and selected anniversary, baby shower, bridal shower and confirmation templates open as editable layers. Other templates start on ivory paper. Guest QR codes remain protected.
+        button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
+      .modal-body
+        .alert.alert-danger.d-none#canvasError(role='alert')
+        .canvas-editor-toolbar
+          button.btn.btn-light.btn-sm#canvasUndo(type='button') Undo
+          button.btn.btn-light.btn-sm#canvasRedo(type='button') Redo
+          button.btn.btn-light.btn-sm#canvasZoomOut(type='button' aria-label='Zoom out') −
+          span#canvasZoomLabel 100%
+          button.btn.btn-light.btn-sm#canvasZoomIn(type='button' aria-label='Zoom in') +
+          button.btn.btn-light.btn-sm#canvasFit(type='button') Fit
+          label(for='canvasOrientation') Orientation
+          select.form-select.form-select-sm#canvasOrientation
+            option(value='portrait') Portrait
+            option(value='landscape') Landscape
+        .canvas-editor-layout
+          aside.canvas-editor-panel
+            h3.h6 Add to your card
+            button.btn.btn-outline-primary.btn-sm.w-100#canvasAddText(type='button') Add text
+            label.form-label.mt-3(for='canvasField') Add an event detail
+            select.form-select.form-select-sm#canvasField
+              option(value='eventName') Event name
+              option(value='brideName') First partner's name
+              option(value='groomName') Second partner's name
+              option(value='graduateName') Graduate's name
+              option(value='eventDate') Event date and time
+              option(value='venue') Venue
+              option(value='venueAddress') Venue address
+            button.btn.btn-light.btn-sm.w-100.mt-1#canvasAddField(type='button') Add detail
+            label.form-label.mt-3(for='canvasBackground') Background
+            select.form-select.form-select-sm#canvasBackground
+            h3.h6.mt-4 Decorative artwork
+            .canvas-asset-list#canvasAssets
+            h3.h6.mt-4 Layers
+            .canvas-layer-list#canvasLayers
+          .canvas-workspace#canvasWorkspace
+            .canvas-sheet#canvasSheet
+          aside.canvas-editor-panel#canvasInspector
+            h3.h6 Selected element
+            p.small.text-muted#canvasEmpty Select an element on the card.
+            .d-none#canvasProperties
+              label.form-label(for='canvasText') Text
+              textarea.form-control.form-control-sm#canvasText(rows='3' maxlength='500')
+              input.form-control.form-control-sm.d-none#canvasDate(type='datetime-local' aria-label='Event date and time')
+              .canvas-text-properties
+                label.form-label.mt-2(for='canvasFont') Font
+                select.form-select.form-select-sm#canvasFont
+                  option(value='serif') Elegant serif
+                  option(value='sans') Modern sans
+                  option(value='script') Allura script
+                label.form-label.mt-2(for='canvasFontSize') Font size
+                input.form-control.form-control-sm#canvasFontSize(type='number' min='12' max='180')
+                label.form-label.mt-2(for='canvasAlignment') Alignment
+                select.form-select.form-select-sm#canvasAlignment
+                  option(value='left') Left
+                  option(value='center') Centre
+                  option(value='right') Right
+                label.form-label.mt-2(for='canvasLetterSpacing') Letter spacing
+                input.form-control.form-control-sm#canvasLetterSpacing(type='number' min='0' max='12' step='1')
+                label.form-label.mt-2(for='canvasLineHeight') Line spacing
+                input.form-control.form-control-sm#canvasLineHeight(type='number' min='1' max='2' step='0.1')
+                .form-check.mt-2
+                  input.form-check-input#canvasBold(type='checkbox')
+                  label.form-check-label(for='canvasBold') Bold
+                .form-check
+                  input.form-check-input#canvasItalic(type='checkbox')
+                  label.form-check-label(for='canvasItalic') Italic
+              label.form-label.mt-2(for='canvasColor') Colour
+              input.form-control.form-control-color#canvasColor(type='color')
+              .row.g-2
+                .col-6
+                  label.form-label.mt-2(for='canvasWidth') Width
+                  input.form-control.form-control-sm#canvasWidth(type='number' min='20' max='2000')
+                .col-6
+                  label.form-label.mt-2(for='canvasHeight') Height
+                  input.form-control.form-control-sm#canvasHeight(type='number' min='20' max='2000')
+                .col-6
+                  label.form-label.mt-2(for='canvasRotation') Rotation
+                  input.form-control.form-control-sm#canvasRotation(type='number' min='-360' max='360')
+                .col-6
+                  label.form-label.mt-2(for='canvasOpacity') Opacity %
+                  input.form-control.form-control-sm#canvasOpacity(type='number' min='0' max='100')
+              .canvas-inspector-actions.mt-3
+                button.btn.btn-light.btn-sm#canvasDuplicate(type='button') Duplicate
+                button.btn.btn-light.btn-sm#canvasUp(type='button') Forward
+                button.btn.btn-light.btn-sm#canvasDown(type='button') Back
+                button.btn.btn-outline-danger.btn-sm#canvasDelete(type='button') Delete
+      .modal-footer
+        small.text-muted.me-auto Event date, venue and other bound details stay in sync.
+        button.btn.btn-outline-secondary#canvasRestore(type='button') Restore original template
+        button.btn.btn-light(type='button' data-bs-dismiss='modal') Cancel
+        button.btn.btn-primary#canvasSave(type='button') Save design
