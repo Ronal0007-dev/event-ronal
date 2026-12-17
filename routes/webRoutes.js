@@ -8,6 +8,7 @@ const { requireAdmin, redirectIfAdmin } = require('../middleware/adminAuth');
 const events = require('../controllers/eventController');
 const checkin = require('../controllers/checkinController');
 const contact = require('../controllers/contactController');
+const bookings = require('../controllers/bookingController');
 
 const router = express.Router();
 
@@ -80,10 +81,28 @@ const contactFormLimiter = rateLimit({
   handler: (_req, res) =>
     res.status(429).json({ ok: false, message: 'Too many contact submissions. Please try again in an hour.' }),
 });
+const publicBookingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).json({ ok: false, message: 'Too many booking attempts. Please wait a few minutes and try again.' }),
+});
+const ticketPreviewLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
 
 router.get('/', events.landing);
 router.post('/contact', contactFormLimiter, contact.submit);
 router.get('/template-preview/:key', events.previewDesign);
+router.get('/ticket-preview/:design', ticketPreviewLimiter, bookings.previewTicket);
+router.get('/book/:token', bookings.showPublicBooking);
+router.post('/book/:token/reservations', publicBookingLimiter, bookings.reserve);
+router.get('/booking/status/:reference', bookings.status);
 
 // Auth
 router.get('/login', redirectIfAuthed, auth.showLogin);

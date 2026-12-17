@@ -721,6 +721,18 @@ const DESIGNS = [
   { key: 'confirmation-02-evening-grace', category: 'confirmation', name: 'Evening Grace', motif: 'cross', dark: true },
   { key: 'confirmation-03-lily-and-light', category: 'confirmation', name: 'Lily & Light', motif: 'florals' },
   { key: 'confirmation-04-sacred-ornament', category: 'confirmation', name: 'Sacred Ornament', motif: 'deco' },
+  { key: 'movie-01-screening-night', category: 'movie', name: 'Screening Night', motif: 'deco', dark: true, noFlorals: true },
+  { key: 'movie-02-cinema-classic', category: 'movie', name: 'Cinema Classic', motif: 'arch', noFlorals: true },
+  { key: 'movie-03-premiere', category: 'movie', name: 'Premiere', motif: 'confetti', noFlorals: true },
+  { key: 'sports-marathon-01-race-day', category: 'sports-marathon', name: 'Race Day', motif: 'waves', noFlorals: true },
+  { key: 'sports-marathon-02-team-spirit', category: 'sports-marathon', name: 'Team Spirit', motif: 'africanGeometry', noFlorals: true },
+  { key: 'sports-marathon-03-finish-line', category: 'sports-marathon', name: 'Finish Line', motif: 'confetti', noFlorals: true },
+  { key: 'comedy-show-01-laugh-out-loud', category: 'comedy-show', name: 'Laugh Out Loud', motif: 'confetti', noFlorals: true },
+  { key: 'comedy-show-02-night-out', category: 'comedy-show', name: 'Comedy Night', motif: 'deco', noFlorals: true },
+  { key: 'comedy-show-03-good-times', category: 'comedy-show', name: 'Good Times', motif: 'balloons', noFlorals: true },
+  { key: 'music-concert-01-live-session', category: 'music-concert', name: 'Live Session', motif: 'waves', dark: true, noFlorals: true },
+  { key: 'music-concert-02-stage-lights', category: 'music-concert', name: 'Stage Lights', motif: 'confetti', noFlorals: true },
+  { key: 'music-concert-03-golden-hour', category: 'music-concert', name: 'Golden Hour', motif: 'arch', noFlorals: true },
 ];
 
 const BY_KEY = Object.fromEntries(DESIGNS.map((d) => [d.key, d]));
@@ -771,6 +783,10 @@ const CATEGORY_COLORS = {
   graduation: '#1f6f50',
   'send-off': '#178c8c',
   confirmation: '#a0782a',
+  movie: '#375534',
+  'sports-marathon': '#0F2A1D',
+  'comedy-show': '#F4A261',
+  'music-concert': '#0E4EB2',
 };
 
 const SWATCHES = ['#D95D39', '#E09F3E', '#B08936', '#7A8B45', '#52734D', '#245C45', '#3F7F78', '#A84A3F', '#B45B4B', '#7B3F3F', '#8A6240', '#343A32'];
@@ -793,6 +809,10 @@ function placeholders(P, design) {
     graduation: 'CELEBRATING A NEW BEGINNING',
     'send-off': 'A NEW CHAPTER BEGINS',
     confirmation: 'CELEBRATING A SPECIAL DAY',
+    movie: 'A NIGHT AT THE MOVIES',
+    'sports-marathon': 'THE START OF SOMETHING GREAT',
+    'comedy-show': 'A NIGHT FULL OF LAUGHTER',
+    'music-concert': 'LIVE MUSIC. ONE NIGHT.',
   }[design.category] || 'A DAY TO REMEMBER';
   const venue = isWedding ? 'THE GARDEN AT KIVUKONI' : 'THE GARDEN · DAR ES SALAAM';
   const sub = isWedding ? 'DAR ES SALAAM · TANZANIA' : 'KINDLY JOIN US';

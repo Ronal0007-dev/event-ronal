@@ -1,8 +1,9 @@
 'use strict';
 const { Op, literal } = require('sequelize');
-const { sequelize, MessageJob, DeliveryLog, Event, Guest, User } = require('../models');
-const { send, sendText, providerName } = require('./notificationService');
+const { sequelize, MessageJob, DeliveryLog, Event, Guest, User, Booking } = require('../models');
+const { send, sendText, sendTicket, providerName } = require('./notificationService');
 const { ensureGuestCard } = require('./guestCardService');
+const { generateBookingTicket } = require('./ticketGeneratorService');
 
 const positiveInt = (value, fallback, maximum) => {
   const parsed = Number(value);
@@ -43,9 +44,25 @@ async function enqueueMessage({ event, guest, channel, kind, message, transactio
   }, { transaction });
 }
 
+async function enqueueTicketMessage({ event, guest, transaction }) {
+  const owner = await User.findByPk(event.userId, { transaction, lock: transaction.LOCK.UPDATE });
+  if (!owner || Number(owner.whatsappCredits) < 1) {
+    const error = owner ? 'Insufficient organiser WhatsApp credits.' : 'Event organiser account not found.';
+    await DeliveryLog.create({
+      guestId: guest.id, eventId: event.id, channel: 'WHATSAPP', provider: providerName('WHATSAPP'),
+      status: 'FAILED', providerResponse: safeJson({ purpose: 'TICKET', error }),
+    }, { transaction });
+    await guest.update({ whatsappStatus: 'FAILED' }, { transaction });
+    return;
+  }
+  await owner.decrement('whatsappCredits', { by: 1, transaction });
+  await enqueueMessage({ event, guest, channel: 'WHATSAPP', kind: 'TICKET', transaction });
+  await guest.update({ whatsappStatus: 'PENDING' }, { transaction });
+}
+
 function isRetryable(result) {
   const response = result.response && typeof result.response === 'object' ? result.response : {};
-  if (response.retryable === true) return true;
+  if (typeof response.retryable === 'boolean') return response.retryable;
   const status = Number(response.httpStatus || response.status);
   if (status) return status === 408 || status === 425 || status === 429 || status >= 500;
   const error = String(response.error || '').toLowerCase();
@@ -75,7 +92,7 @@ async function completeJob(job, result) {
       { status: 'SENT', providerResponse: safeJson(result.response), sentAt: new Date() },
       { where: { id: currentJob.deliveryLogId }, transaction }
     );
-    if (currentJob.kind === 'INVITATION') {
+    if (currentJob.kind === 'INVITATION' || currentJob.kind === 'TICKET') {
       await Guest.update({ [statusField(currentJob.channel)]: 'SENT' }, { where: { id: currentJob.guestId }, transaction });
     }
     await currentJob.update(
@@ -99,7 +116,7 @@ async function failJob(job, result) {
       { status: 'FAILED', providerResponse: safeJson(result.response), sentAt: null },
       { where: { id: currentJob.deliveryLogId }, transaction }
     );
-    if (currentJob.kind === 'INVITATION') {
+    if (currentJob.kind === 'INVITATION' || currentJob.kind === 'TICKET') {
       await Guest.update({ [statusField(currentJob.channel)]: 'FAILED' }, { where: { id: currentJob.guestId }, transaction });
     }
     await currentJob.update(
@@ -129,10 +146,18 @@ async function processJob(job) {
     if (!event || !guest) {
       result = { ok: false, response: { error: 'The event or guest no longer exists.' } };
     } else {
-      if (job.channel === 'WHATSAPP' && job.kind === 'INVITATION') await ensureGuestCard(guest, event);
-      result = job.kind === 'INVITATION'
-        ? await send(job.channel, guest, event, { idempotencyKey: `event-invite-${job.id}` })
-        : await sendText(job.channel, guest.phoneNumber, job.message || '', { idempotencyKey: `event-invite-${job.id}` });
+      if (job.kind === 'TICKET') {
+        const booking = await Booking.findOne({ where: { guestId: guest.id, eventId: event.id, status: 'CONFIRMED' } });
+        if (!booking || job.channel !== 'WHATSAPP') throw new Error('Invalid ticket delivery job or booking.');
+        if (!await generateBookingTicket(booking.id, event.id)) throw new Error('Confirmed ticket could not be generated.');
+        await guest.reload();
+        result = await sendTicket(guest, event, booking, { idempotencyKey: `event-invite-${job.id}` });
+      } else {
+        if (job.channel === 'WHATSAPP' && job.kind === 'INVITATION') await ensureGuestCard(guest, event);
+        result = job.kind === 'INVITATION'
+          ? await send(job.channel, guest, event, { idempotencyKey: `event-invite-${job.id}` })
+          : await sendText(job.channel, guest.phoneNumber, job.message || '', { idempotencyKey: `event-invite-${job.id}` });
+      }
     }
   } catch (error) {
     const httpStatus = Number(error?.$metadata?.httpStatusCode);
@@ -225,4 +250,4 @@ async function eventHasPendingJobs(eventId, transaction) {
   })) > 0;
 }
 
-module.exports = { enqueueMessage, startMessageWorker, stopMessageWorker, eventHasPendingJobs, drainQueue };
+module.exports = { enqueueMessage, enqueueTicketMessage, startMessageWorker, stopMessageWorker, eventHasPendingJobs, drainQueue };

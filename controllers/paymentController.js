@@ -5,6 +5,7 @@ const { normalizeTzPhone } = require('../utils/phone');
 const { packages, packageByCode } = require('../services/packageCatalog');
 const { getSplashPayConfig, getSplashPayWebhookSecret, initiateMobileMoneyPayment } = require('../services/splashPayService');
 const { sanitizeText } = require('../utils/sanitizeInput');
+const bookings = require('./bookingController');
 
 const TERMINAL_STATUSES = new Set(['SUCCESS', 'FAILED', 'CANCELLED', 'EXPIRED', 'GRANTED']);
 
@@ -148,6 +149,16 @@ exports.handleWebhook = async (req, res) => {
   }
   if (eventStatus === 'SUCCESS' && (data.status !== 'success' || data.currency !== 'TZS' || !Number.isFinite(Number(data.amount)))) {
     return res.status(400).json({ ok: false, message: 'Invalid payment details.' });
+  }
+
+  if (bookings.isBookingReference(data.reference)) {
+    try {
+      await bookings.processPaymentWebhook(payload);
+    } catch (error) {
+      console.error(`[bookings] Webhook processing failed: ${error.message}`);
+      return res.status(error.status || 500).json({ ok: false, message: error.status ? error.message : 'Webhook processing failed.' });
+    }
+    return res.status(200).json({ ok: true });
   }
 
   try {

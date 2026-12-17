@@ -7,9 +7,9 @@ const DELIVERY_STATUSES = ['NOT_SENT', 'PENDING', 'SENT', 'FAILED'];
 const Guest = sequelize.define(
   'Guest',
   {
-    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
-    eventId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
-    guestName: { type: DataTypes.STRING(120), allowNull: false },
+    id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
+    eventId: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
+    guestName: { type: DataTypes.STRING(255), allowNull: false },
     honorific: { type: DataTypes.ENUM('Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs'), allowNull: true },
     phoneNumber: { type: DataTypes.STRING(15), allowNull: false }, // normalised: 255XXXXXXXXX
     cardType: { type: DataTypes.ENUM('Single', 'Double'), allowNull: false, defaultValue: 'Single' },
@@ -19,10 +19,18 @@ const Guest = sequelize.define(
     whatsappStatus: { type: DataTypes.ENUM(...DELIVERY_STATUSES), allowNull: false, defaultValue: 'NOT_SENT' },
     attendanceStatus: { type: DataTypes.ENUM('INVITED', 'ATTENDED'), allowNull: false, defaultValue: 'INVITED' },
     checkedInAt: { type: DataTypes.DATE, allowNull: true },
+    // Retained so schema migrations do not erase previous RSVP data.
+    rsvpStatus: { type: DataTypes.ENUM('PENDING', 'ATTENDING', 'DECLINED'), allowNull: false, defaultValue: 'PENDING' },
+    rsvpRespondedAt: { type: DataTypes.DATE(3), allowNull: true },
   },
   {
     tableName: 'guests',
-    indexes: [{ fields: ['eventId'] }, { fields: ['eventId', 'attendanceStatus'] }],
+    indexes: [
+      { fields: ['eventId', 'id'] },
+      { fields: ['eventId', 'guestName', 'id'] },
+      { fields: ['eventId', 'phoneNumber'] },
+      { fields: ['eventId', 'attendanceStatus', 'id'] },
+    ],
   }
 );
 

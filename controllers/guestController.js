@@ -1,9 +1,10 @@
 'use strict';
 const crypto = require('crypto');
+const { once } = require('node:events');
 const { Op } = require('sequelize');
 const { parse: parseCsv } = require('csv-parse/sync');
 const ExcelJS = require('exceljs');
-const { sequelize, User, Guest, DeliveryLog, MessageJob } = require('../models');
+const { sequelize, User, Guest, DeliveryLog, MessageJob, Booking } = require('../models');
 const { normalizeTzPhone } = require('../utils/phone');
 const { formatShortDateTime } = require('../utils/format');
 const { generateCard, deleteCardFile, cardPageUrl, resolveCardUrl, cardVersion } = require('../services/cardGeneratorService');
@@ -13,8 +14,11 @@ const objectStorage = require('../services/objectStorageService');
 const { sanitizeText } = require('../utils/sanitizeInput');
 
 const MAX_BULK_ROWS = 2000;
+const GUEST_PAGE_SIZE = 20;
+const CARD_BATCH_SIZE = 200;
 const CARD_TYPES = ['Single', 'Double'];
 const HONORIFICS = ['Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs'];
+const BOOKING_CATEGORIES = new Set(['movie', 'sports-marathon', 'comedy-show', 'music-concert']);
 
 /* in-memory guards so a long job is never started twice for the same event (single-process deployment) */
 const runningCardJobs = new Set();
@@ -58,17 +62,41 @@ async function mapLimit(items, limit, worker) {
 /* ------------------------------ list / add / delete ------------------------------ */
 
 exports.list = async (req, res) => {
-  const guests = await Guest.findAll({ where: { eventId: req.event.id }, order: [['guestName', 'ASC']] });
+  const query = req.query || {};
+  const search = String(query.q || '').trim().slice(0, 120).replace(/[%_\\]/g, '').trim();
+  const requestedPage = Number.parseInt(query.page, 10);
+  const where = { eventId: req.event.id };
+  if (search) {
+    const searchConditions = [{ guestName: { [Op.like]: `${search}%` } }];
+    const phonePrefix = search.replace(/\D/g, '');
+    if (phonePrefix) searchConditions.push({ phoneNumber: { [Op.like]: `${phonePrefix}%` } });
+    where[Op.or] = searchConditions;
+  }
+
+  const totalQuery = Guest.count({ where: { eventId: req.event.id } });
+  const filteredQuery = search ? Guest.count({ where }) : totalQuery;
+  const [total, filteredCount] = await Promise.all([totalQuery, filteredQuery]);
+  const pages = Math.max(1, Math.ceil(filteredCount / GUEST_PAGE_SIZE));
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, pages) : 1;
+  const guests = await Guest.findAll({
+    where,
+    order: [['guestName', 'ASC'], ['id', 'ASC']],
+    limit: GUEST_PAGE_SIZE,
+    offset: (page - 1) * GUEST_PAGE_SIZE,
+  });
   if (!cardJobErrors.has(req.event.id) && guests.some((guest) => !isCurrentCard(guest.generatedCardUrl, req.event.category))) startCardJob(req.event, false);
   const [sending, serializedGuests] = await Promise.all([
     eventHasPendingJobs(req.event.id),
     Promise.all(guests.map(serializeGuest)),
   ]);
   const busy = { cards: runningCardJobs.has(req.event.id), sending, cardError: cardJobErrors.get(req.event.id) || null };
-  res.json({ ok: true, guests: serializedGuests, busy });
+  res.json({ ok: true, guests: serializedGuests, busy, page, pages, total, filteredCount, pageSize: GUEST_PAGE_SIZE });
 };
 
 exports.add = async (req, res) => {
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket attendees must be issued through ticket payment or the complimentary ticket workflow.' });
+  }
   const guestName = sanitizeText(req.body.guestName);
   const honorific = sanitizeText(req.body.honorific);
   const phoneNumber = normalizeTzPhone(sanitizeText(req.body.phoneNumber));
@@ -92,6 +120,8 @@ exports.add = async (req, res) => {
 exports.remove = async (req, res) => {
   const guest = await Guest.findOne({ where: { id: Number(req.params.guestId), eventId: req.event.id } });
   if (!guest) return res.status(404).json({ ok: false, message: 'Guest not found.' });
+  const confirmedTicket = await Booking.count({ where: { guestId: guest.id, status: 'CONFIRMED' } });
+  if (confirmedTicket) return res.status(409).json({ ok: false, message: 'Confirmed ticket holders cannot be removed from the guest list.' });
   const activeJobs = await MessageJob.count({
     where: { guestId: guest.id, status: { [Op.in]: ['QUEUED', 'PROCESSING'] } },
   });
@@ -141,6 +171,9 @@ async function readRows(file) {
 }
 
 exports.bulkUpload = async (req, res) => {
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket attendees must be issued through ticket payment or the complimentary ticket workflow.' });
+  }
   if (!req.file) return res.status(422).json({ ok: false, message: 'Please choose a .csv or .xlsx file.' });
 
   let rows;
@@ -183,39 +216,50 @@ exports.bulkUpload = async (req, res) => {
 /* ------------------------------ card generation ------------------------------ */
 
 function startCardJob(event, force) {
+  if (BOOKING_CATEGORIES.has(event.category)) return false;
   if (runningCardJobs.has(event.id)) return false;
   runningCardJobs.add(event.id);
   cardJobErrors.delete(event.id);
   (async () => {
     try {
-      const where = { eventId: event.id };
-      if (!force) {
-        where[Op.or] = [
-          { generatedCardUrl: null },
-          { generatedCardUrl: { [Op.notLike]: `%-${cardVersion(event.category)}-%.jpg` } },
-          objectStorage.isEnabled()
-            ? { generatedCardUrl: { [Op.notLike]: 's3://%' } }
-            : { generatedCardUrl: { [Op.like]: 's3://%' } },
-        ];
-      }
-      const guests = await Guest.findAll({ where });
       const owner = await User.findByPk(event.userId, { attributes: ['invitationContactName', 'invitationContactPhone'] });
       if (!owner) throw new Error(`Account ${event.userId} was not found while generating invitation cards.`);
       const contact = {
         invitationContactName: owner.invitationContactName,
         invitationContactPhone: owner.invitationContactPhone,
       };
-      await mapLimit(guests, 4, async (guest) => {
-        try {
-          const oldCardUrl = guest.generatedCardUrl;
-          const url = await generateCard({ guest, event, template: event.template, contact });
-          await guest.update({ generatedCardUrl: url });
-          if (oldCardUrl && oldCardUrl !== url) await deleteCardFile(oldCardUrl);
-        } catch (err) {
-          console.error(`[cards] guest ${guest.id} failed:`, err.message);
-          cardJobErrors.set(event.id, cardFailureMessage);
+      let lastGuestId = 0;
+      while (true) {
+        const where = { eventId: event.id };
+        if (lastGuestId) where.id = { [Op.gt]: lastGuestId };
+        if (!force) {
+          where[Op.or] = [
+            { generatedCardUrl: null },
+            { generatedCardUrl: { [Op.notLike]: `%-${cardVersion(event.category)}-%.jpg` } },
+            objectStorage.isEnabled()
+              ? { generatedCardUrl: { [Op.notLike]: 's3://%' } }
+              : { generatedCardUrl: { [Op.like]: 's3://%' } },
+          ];
         }
-      });
+        const guests = await Guest.findAll({
+          where,
+          order: [['id', 'ASC']],
+          limit: CARD_BATCH_SIZE,
+        });
+        if (!guests.length) break;
+        lastGuestId = guests[guests.length - 1].id;
+        await mapLimit(guests, 4, async (guest) => {
+          try {
+            const oldCardUrl = guest.generatedCardUrl;
+            const url = await generateCard({ guest, event, template: event.template, contact });
+            await guest.update({ generatedCardUrl: url });
+            if (oldCardUrl && oldCardUrl !== url) await deleteCardFile(oldCardUrl);
+          } catch (err) {
+            console.error(`[cards] guest ${guest.id} failed:`, err.message);
+            cardJobErrors.set(event.id, cardFailureMessage);
+          }
+        });
+      }
     } catch (err) {
       console.error(`[cards] event ${event.id} card job failed:`, err.message);
       cardJobErrors.set(event.id, cardFailureMessage);
@@ -227,6 +271,9 @@ function startCardJob(event, force) {
 }
 
 exports.generateCards = async (req, res) => {
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events use generated entry tickets, not invitation cards.' });
+  }
   const force = req.body.force === true || req.body.force === 'true';
   const started = startCardJob(req.event, force);
   res.status(202).json({ ok: true, started, message: started ? 'Card generation started.' : 'Card generation is already running.' });
@@ -270,6 +317,9 @@ async function enqueueBatch(event, jobs) {
 
 exports.sendInvitations = async (req, res) => {
   const event = req.event;
+  if (BOOKING_CATEGORIES.has(event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events do not send invitation cards.' });
+  }
   const channelChoice = sanitizeText(req.body.channel).toUpperCase();
   const channels = channelChoice === 'BOTH' ? ['SMS', 'WHATSAPP'] : ['SMS', 'WHATSAPP'].includes(channelChoice) ? [channelChoice] : null;
   if (!channels) return res.status(422).json({ ok: false, message: 'Choose SMS, WhatsApp or Both.' });
@@ -280,6 +330,29 @@ exports.sendInvitations = async (req, res) => {
 
   const where = { eventId: event.id };
   if (guestIds && guestIds.length) where.id = { [Op.in]: guestIds };
+  const [user, needed] = await Promise.all([
+    User.findByPk(event.userId, { attributes: ['smsCredits', 'whatsappCredits'] }),
+    Promise.all(channels.map((channel) => Guest.count({
+      where: {
+        ...where,
+        [channel === 'SMS' ? 'smsStatus' : 'whatsappStatus']: resendAll
+          ? { [Op.ne]: 'PENDING' }
+          : { [Op.notIn]: ['PENDING', 'SENT'] },
+      },
+    }))),
+  ]);
+  if (!user) return res.status(401).json({ ok: false, message: 'Please sign in again.' });
+  for (let index = 0; index < channels.length; index += 1) {
+    const channel = channels[index];
+    const creditBalance = channel === 'SMS' ? user.smsCredits : user.whatsappCredits;
+    if (needed[index] > creditBalance) {
+      return res.status(402).json({ ok: false, message: `Not enough ${channel === 'SMS' ? 'SMS' : 'WhatsApp'} credits: need ${needed[index]}, you have ${creditBalance}.` });
+    }
+  }
+  if (needed.every((count) => count === 0)) {
+    return res.json({ ok: true, queued: 0, message: 'Nothing to send — everyone has already received this invitation.' });
+  }
+
   const guests = await Guest.findAll({ where, order: [['id', 'ASC']] });
 
   const jobs = [];
@@ -304,6 +377,9 @@ exports.sendInvitations = async (req, res) => {
 
 exports.sendThankYou = async (req, res) => {
   const event = req.event;
+  if (BOOKING_CATEGORIES.has(event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events do not send invitation or thank-you messages.' });
+  }
   const channelChoice = sanitizeText(req.body.channel).toUpperCase();
   const channels = channelChoice === 'BOTH' ? ['SMS', 'WHATSAPP'] : ['SMS', 'WHATSAPP'].includes(channelChoice) ? [channelChoice] : null;
   const message = sanitizeText(req.body.message, { multiline: true });
@@ -312,6 +388,19 @@ exports.sendThankYou = async (req, res) => {
     return res.status(422).json({ ok: false, message: 'Enter a thank-you message between 1 and 1000 characters.' });
   }
   if (await eventHasPendingJobs(event.id)) return res.status(409).json({ ok: false, message: 'Messages are already queued or being sent for this event.' });
+
+  const [user, attendeeCount] = await Promise.all([
+    User.findByPk(event.userId, { attributes: ['smsCredits', 'whatsappCredits'] }),
+    Guest.count({ where: { eventId: event.id, attendanceStatus: 'ATTENDED' } }),
+  ]);
+  if (!user) return res.status(401).json({ ok: false, message: 'Please sign in again.' });
+  if (!attendeeCount) return res.status(409).json({ ok: false, message: 'No guests have checked in to this event yet.' });
+  for (const channel of channels) {
+    const creditBalance = channel === 'SMS' ? user.smsCredits : user.whatsappCredits;
+    if (attendeeCount > creditBalance) {
+      return res.status(402).json({ ok: false, message: `Not enough ${channel === 'SMS' ? 'SMS' : 'WhatsApp'} credits: need ${attendeeCount}, you have ${creditBalance}.` });
+    }
+  }
 
   const guests = await Guest.findAll({
     where: { eventId: event.id, attendanceStatus: 'ATTENDED' },
@@ -371,14 +460,34 @@ const csvCell = (v, { trusted = false } = {}) => {
 };
 
 exports.exportCsv = async (req, res) => {
-  const guests = await Guest.findAll({ where: { eventId: req.event.id }, order: [['guestName', 'ASC']] });
   const header = ['Name', 'Phone', 'CardType', 'SMS', 'WhatsApp', 'Attendance', 'CheckedInAt'];
-  const lines = guests.map((g) =>
-    [csvCell(g.guestName), csvCell(`+${g.phoneNumber}`, { trusted: true }), ...[g.cardType, g.smsStatus, g.whatsappStatus, g.attendanceStatus, formatShortDateTime(g.checkedInAt)].map((v) => csvCell(v))].join(',')
-  );
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="guests-event-${req.event.id}.csv"`);
-  res.send(`﻿${[header.join(','), ...lines].join('\r\n')}`);
+  res.write(`﻿${header.join(',')}\r\n`);
+  let lastGuestId = 0;
+  try {
+    while (!res.destroyed) {
+      const guests = await Guest.findAll({
+        attributes: ['id', 'guestName', 'phoneNumber', 'cardType', 'smsStatus', 'whatsappStatus', 'attendanceStatus', 'checkedInAt'],
+        where: { eventId: req.event.id, id: { [Op.gt]: lastGuestId } },
+        order: [['id', 'ASC']],
+        limit: CARD_BATCH_SIZE,
+      });
+      if (!guests.length) break;
+      lastGuestId = guests[guests.length - 1].id;
+      const lines = guests.map((g) =>
+        [csvCell(g.guestName), csvCell(`+${g.phoneNumber}`, { trusted: true }), ...[g.cardType, g.smsStatus, g.whatsappStatus, g.attendanceStatus, formatShortDateTime(g.checkedInAt)].map((v) => csvCell(v))].join(',')
+      );
+      if (!res.write(`${lines.join('\r\n')}\r\n`)) {
+        await Promise.race([once(res, 'drain'), once(res, 'close')]);
+      }
+    }
+    if (!res.destroyed) res.end();
+  } catch (error) {
+    console.error('[guest-export] CSV stream failed:', error.message);
+    if (!res.headersSent) throw error;
+    res.destroy(error);
+  }
 };
 
 exports.CARD_TYPES = CARD_TYPES;

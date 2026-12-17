@@ -1,18 +1,26 @@
 'use strict';
-const { Guest, Event } = require('../models');
+const { Guest, Event, Booking } = require('../models');
 const { formatShortDateTime, formatDateTime } = require('../utils/format');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { resolveCardUrl } = require('../services/cardGeneratorService');
+const { formatBookingDetails } = require('../utils/bookingEventDetails');
 
-const TOKEN_RE = /^[0-9a-fA-F-]{36}$/;
+const TOKEN_RE = /^(?:[0-9a-fA-F]{48}|[0-9a-fA-F-]{36})$/;
+const TICKET_CATEGORY_LABELS = {
+  movie: 'Movie screening',
+  'sports-marathon': 'Sports & marathon',
+  'comedy-show': 'Comedy show',
+  'music-concert': 'Music concert',
+};
 
 /** Accepts either a bare token or the full verification URL that is encoded in the QR. */
 function extractToken(raw) {
   const value = sanitizeText(raw);
-  const fromUrl = value.match(/\/verify-checkin\/([0-9a-fA-F-]{36})/);
+  const fromUrl = value.match(/\/verify-checkin\/([0-9a-fA-F]{48}|[0-9a-fA-F-]{36})(?:$|[/?#])/);
   const token = fromUrl ? fromUrl[1] : value;
   return TOKEN_RE.test(token) ? token.toLowerCase() : null;
 }
+exports.extractToken = extractToken;
 
 function guestPayload(guest) {
   return {
@@ -36,13 +44,13 @@ exports.verify = async (req, res) => {
     : null;
   if (!event) return res.status(404).json({ ok: false, result: 'ERROR', message: 'Event not found.' });
 
-  if (!token) return res.json({ ok: true, result: 'INVALID', message: 'Invalid ticket — this is not a card from this system.' });
+  if (!token) return res.json({ ok: true, result: 'INVALID', message: 'Invalid ticket — this is not a ticket from this system.' });
 
   const guest = await Guest.findOne({ where: { qrToken: token } });
-  if (!guest) return res.json({ ok: true, result: 'INVALID', message: 'Invalid ticket — no matching guest.' });
+  if (!guest) return res.json({ ok: true, result: 'INVALID', message: 'Invalid ticket — no matching attendee.' });
 
   if (guest.eventId !== event.id) {
-    return res.json({ ok: true, result: 'WRONG_EVENT', message: 'This card belongs to a different event.' });
+    return res.json({ ok: true, result: 'WRONG_EVENT', message: 'This ticket belongs to a different event.' });
   }
 
   const now = new Date();
@@ -99,8 +107,9 @@ exports.publicVerifyPage = async (req, res) => {
   if (!guest) {
     return res.status(404).render('verify', { title: 'Invalid ticket', layoutMode: 'bare', valid: false });
   }
+  const isTicket = Boolean(guest.event.publicBookingToken);
   res.render('verify', {
-    title: 'Invitation',
+    title: isTicket ? 'Ticket' : 'Invitation',
     layoutMode: 'bare',
     valid: true,
     guestName: guest.guestName,
@@ -108,6 +117,7 @@ exports.publicVerifyPage = async (req, res) => {
     eventName: guest.event.eventName,
     when: formatDateTime(guest.event.eventDate),
     venue: guest.event.venue,
+    isTicket,
     isLoggedIn: Boolean(req.session?.userId),
     scannerLink: req.session?.userId && guest.event.userId === req.session.userId ? `/scanner/${guest.event.id}` : null,
   });
@@ -117,15 +127,24 @@ exports.publicVerifyPage = async (req, res) => {
 exports.publicCardPage = async (req, res) => {
   const token = extractToken(req.params.token);
   const guest = token ? await Guest.findOne({ where: { qrToken: token }, include: [{ model: Event, as: 'event' }] }) : null;
-  if (!guest) return res.status(404).render('error', { title: 'Not found', layoutMode: 'bare', message: 'This invitation link is not valid.' });
+  if (!guest) return res.status(404).render('error', { title: 'Not found', layoutMode: 'bare', message: 'This ticket or invitation link is not valid.' });
+  const isTicket = Boolean(guest.event.publicBookingToken);
+  const booking = isTicket
+    ? await Booking.findOne({ where: { guestId: guest.id, status: 'CONFIRMED' } })
+    : null;
   res.render('card', {
-    title: `Invitation · ${guest.event.eventName}`,
+    title: `${isTicket ? 'Ticket' : 'Invitation'} · ${guest.event.eventName}`,
     layoutMode: 'bare',
     guestName: guest.guestName,
     eventName: guest.event.eventName,
     when: formatDateTime(guest.event.eventDate),
     venue: guest.event.venue,
     mapsLink: guest.event.mapsLink,
+    isTicket,
+    category: TICKET_CATEGORY_LABELS[guest.event.category] || guest.event.category,
+    description: guest.event.description || '',
+    details: formatBookingDetails(guest.event.category, guest.event.bookingDetails),
+    tierName: booking?.tierName || '',
     cardUrl: await resolveCardUrl(guest.generatedCardUrl),
   });
 };

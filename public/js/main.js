@@ -302,6 +302,22 @@
   /* ------------------------------------------------------------------ */
   /* DASHBOARD: category cards -> create-event modal                     */
   /* ------------------------------------------------------------------ */
+  function initTicketDesignPickers() {
+    $$('[data-ticket-design-picker]').forEach((picker) => {
+      const color = $('[data-ticket-color]', picker);
+      let timer;
+      color.addEventListener('input', () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          $$('[data-ticket-preview]', picker).forEach((image) => {
+            const category = picker.dataset.category ? `&category=${encodeURIComponent(picker.dataset.category)}` : '';
+            image.src = `/ticket-preview/${encodeURIComponent(image.dataset.ticketPreview)}?color=${encodeURIComponent(color.value)}${category}`;
+          });
+        }, 250);
+      });
+    });
+  }
+
   function initDashboard() {
     const modalEl = $('#eventModal');
     const modal = new bootstrap.Modal(modalEl);
@@ -318,6 +334,12 @@
     const dressCodeToggle = $('#dressCodeEnabled');
     const dressCodeFields = $('#dressCodeFields');
     const swatches = $$('.swatch', colourBlock);
+    const bookingLabels = {
+      movie: ['Movie screening', 'e.g. Outdoor Movie Night'],
+      'sports-marathon': ['Sports & marathon', 'e.g. Dar City Marathon'],
+      'comedy-show': ['Comedy show', 'e.g. Friday Laughs Live'],
+      'music-concert': ['Music concert', 'e.g. Summer Live Sessions'],
+    };
     let previewFrame = 0;
     $$('[data-typography-control]', form).forEach((control) => {
       control.addEventListener('input', () => {
@@ -360,6 +382,39 @@
       $('#hostFamily').placeholder = isEngagement ? 'A quotation or verse meaningful to you' : 'Together with their families';
       $('#receptionDetails').placeholder = isEngagement ? 'Your presence will make this occasion special.' : 'Reception follows at the same venue';
       $('#eventName').placeholder = isWedding ? 'e.g. Wedding Celebration' : isEngagement ? 'e.g. Engagement Celebration' : isGraduation ? 'e.g. Graduation Celebration' : "e.g. Juma & Neema's celebration";
+      const isBookingEvent = Boolean(bookingLabels[category]);
+      const bookingDetails = $('#eventBookingDetails');
+      bookingDetails.classList.toggle('d-none', !isBookingEvent);
+      bookingDetails.querySelector('[name="description"]').disabled = !isBookingEvent;
+      bookingDetails.querySelectorAll('.booking-detail-fields').forEach((section) => {
+        const active = section.dataset.bookingCategory === category;
+        section.classList.toggle('d-none', !active);
+        section.querySelectorAll('input, textarea, select').forEach((input) => { input.disabled = !active; });
+      });
+      $$('.invitation-only-field', form).forEach((field) => field.classList.toggle('d-none', isBookingEvent));
+      $('#eventNonWeddingFields').classList.toggle('d-none', isBookingEvent || isWedding || isGraduation);
+      $('.event-design-panel').classList.toggle('d-none', isBookingEvent);
+      const ticketDesignPanel = $('.event-ticket-design-panel');
+      ticketDesignPanel.classList.toggle('d-none', !isBookingEvent);
+      $$('input', ticketDesignPanel).forEach((input) => { input.disabled = !isBookingEvent; });
+      if (isBookingEvent) {
+        $('[data-ticket-design-picker]', ticketDesignPanel).dataset.category = category;
+        $('[data-ticket-color]', ticketDesignPanel).dispatchEvent(new Event('input'));
+      }
+      $('.event-create-steps .event-create-step:nth-child(2) strong').textContent = isBookingEvent ? 'Ticket design' : 'Card design';
+      $('.event-create-steps .event-create-step:nth-child(2) small').textContent = isBookingEvent ? 'Colour and ticket style' : 'Palette and stationery';
+      $('.event-form-section-head p').textContent = isBookingEvent
+        ? 'Add complete event information for the public ticket page and attendee tickets.'
+        : 'These details will be arranged beautifully on the invitation.';
+      const occasionLabel = $(`.category-card[data-category="${category}"]`)?.dataset.label || 'event';
+      if (isBookingEvent) $('#eventName').placeholder = bookingLabels[category][1];
+      $('#eventModalTitle').textContent = isBookingEvent
+        ? `Create ${bookingLabels[category][0]} booking event`
+        : `New ${occasionLabel} invitation`;
+      $('.event-modal-subtitle').textContent = isBookingEvent
+        ? 'Add event details, choose a ticket design, then set prices and capacity.'
+        : 'Choose the details, then select a design for your guests.';
+      $('[data-event-submit-label]').textContent = isBookingEvent ? 'Create event' : 'Create and add guests';
       if (!form.elements.eventNameFont.dataset.userChosen) {
         form.elements.eventNameFont.value = isCouple || isGraduation ? 'script' : 'editorial';
       }
@@ -422,8 +477,11 @@
         $('#category').value = category;
         setWeddingFields(category);
         setColour(btn.dataset.color || '#e4572e');
-        $('#modalCategoryLabel').textContent = btn.dataset.label;
-        loadTemplates(category);
+        if (bookingLabels[category]) {
+          grid.innerHTML = '';
+        } else {
+          loadTemplates(category);
+        }
         modal.show();
       });
     });
@@ -478,13 +536,487 @@
   /* ------------------------------------------------------------------ */
   /* EVENT PAGE: guests, cards, delivery                                 */
   /* ------------------------------------------------------------------ */
+  function initTicketTierManager(eventId) {
+    const form = $('#ticketTierForm');
+    const list = $('#ticketTierList');
+    if (!form || !list) return;
+    const base = `/api/events/${eventId}/ticket-tiers`;
+    const errorBox = $('#ticketTierError');
+    const bookingLink = $('#publicBookingLink');
+    const reviewList = $('#bookingReviewList');
+    const complimentaryForm = $('#complimentaryTicketForm');
+    const complimentaryError = $('#compTicketError');
+    const complimentaryNotice = $('#compTicketNotice');
+    const complimentaryTier = $('#compTicketTier');
+    const ticketList = $('#issuedTicketList');
+    const complimentaryKey = $('#compTicketIdempotencyKey');
+    const tierType = $('#newTierType');
+    const customTierName = $('#newTierName');
+    const customTierNameField = $('#customTierNameField');
+    let tiers = [];
+    const newIdempotencyKey = () => {
+      if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    };
+
+    function render() {
+      if (complimentaryTier) {
+        const selected = complimentaryTier.value;
+        complimentaryTier.innerHTML = '<option value="">Choose a tier</option>' + tiers
+          .filter((tier) => tier.active)
+          .map((tier) => `<option value="${esc(tier.id)}">${esc(tier.name)} · ${tier.available} available</option>`)
+          .join('');
+        if (tiers.some((tier) => String(tier.id) === selected && tier.active)) complimentaryTier.value = selected;
+      }
+      if (!tiers.length) {
+        list.innerHTML = '<p class="muted">No ticket tiers yet. Add a tier to make the public booking page available.</p>';
+        return;
+      }
+      list.innerHTML = tiers.map((tier) => `
+        <article class="ticket-tier-admin ${tier.active ? '' : 'is-inactive'}" data-tier-id="${tier.id}">
+          <div class="ticket-tier-admin-head">
+            <strong>${esc(tier.name)}</strong>
+            <span class="ticket-tier-admin-state">${tier.active ? 'On sale' : 'Not on sale'}</span>
+          </div>
+          <div class="ticket-tier-admin-fields">
+            <label>Tier name<input class="form-control" data-tier-name value="${esc(tier.name)}" maxlength="80"></label>
+            <label>Price (TSh)<input class="form-control" data-tier-price type="number" min="1" step="1" value="${tier.price}"></label>
+            <label>Capacity<input class="form-control" data-tier-capacity type="number" min="1" max="10000000" step="1" value="${tier.capacity}"></label>
+            <span class="ticket-tier-count">${tier.sold} sold · ${tier.reserved} reserved · ${tier.available} available</span>
+          </div>
+          <div class="ticket-tier-admin-actions">
+            <button class="btn btn-sm btn-outline-primary" type="button" data-tier-save>Save changes</button>
+            <button class="btn btn-sm ${tier.active ? 'btn-outline-danger' : 'btn-outline-success'}" type="button" data-tier-toggle>${tier.active ? 'Take off sale' : 'Put on sale'}</button>
+          </div>
+        </article>`).join('');
+    }
+
+    async function refresh() {
+      const result = await api(base);
+      tiers = result.tiers;
+      if (result.bookingUrl && bookingLink) bookingLink.href = result.bookingUrl;
+      if (reviewList) {
+        reviewList.innerHTML = result.reviews.length
+          ? `<div class="ticket-tier-reviews"><strong>Payment review needed</strong><p>These payments arrived after their ticket holds expired. Contact the attendee before issuing a ticket.</p>
+            ${result.reviews.map((booking) => `<div class="ticket-review-row"><span><b>${esc(booking.customerName)}</b> · ${esc(booking.tierName)} · TSh ${Number(booking.amount).toLocaleString('en-US')}</span>
+              <span>+${esc(booking.phoneNumber)} · ${esc(booking.reference)}</span></div>`).join('')}</div>`
+          : '';
+      }
+      render();
+      if (ticketList) {
+        ticketList.innerHTML = result.tickets.length
+          ? `<div class="issued-ticket-list">${result.tickets.map((ticket) => `
+            <div class="issued-ticket-row">
+              <span><strong>${esc(ticket.name)}</strong><small>${esc(ticket.tierName)} · ${ticket.source === 'TEST' ? 'Test (unpaid)' : ticket.source === 'COMPLIMENTARY' ? 'Complimentary' : 'Paid'} · ${esc(ticket.attendanceStatus)} · WhatsApp: ${esc(ticket.whatsappStatus || 'NOT_SENT')}</small></span>
+              <span class="text-end"><small>+${esc(ticket.phone)}</small>${ticket.ticketUrl ? `<a href="${esc(ticket.ticketUrl)}" target="_blank" rel="noopener noreferrer">Open ticket</a>` : '<small>Ticket unavailable</small>'}</span>
+            </div>`).join('')}</div>`
+          : '<p class="muted">No confirmed tickets yet.</p>';
+      }
+    }
+
+    function updateTierType() {
+      const custom = tierType.value === 'custom';
+      customTierNameField.classList.toggle('d-none', !custom);
+      customTierName.disabled = !custom;
+    }
+    tierType.addEventListener('change', updateTierType);
+    updateTierType();
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      showError(errorBox, '');
+      if (!form.reportValidity()) return;
+      const submit = $('button[type="submit"]', form);
+      submit.disabled = true;
+      $('.spinner-border', submit)?.classList.remove('d-none');
+      try {
+        const values = Object.fromEntries(new FormData(form).entries());
+        if (tierType.value !== 'custom') values.name = tierType.value;
+        await api(base, { method: 'POST', body: values });
+        form.reset();
+        updateTierType();
+        await refresh();
+      } catch (error) {
+        showError(errorBox, error.message);
+      } finally {
+        submit.disabled = false;
+        $('.spinner-border', submit)?.classList.add('d-none');
+      }
+    });
+
+    if (complimentaryForm && complimentaryKey) {
+      complimentaryKey.value = newIdempotencyKey();
+      complimentaryForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        showError(complimentaryError, '');
+        complimentaryNotice.classList.add('d-none');
+        if (!complimentaryForm.reportValidity()) return;
+        const submit = $('button[type="submit"]', complimentaryForm);
+        submit.disabled = true;
+        $('.spinner-border', submit)?.classList.remove('d-none');
+        try {
+          const result = await api(`/api/events/${eventId}/complimentary-tickets`, {
+            method: 'POST',
+            body: Object.fromEntries(new FormData(complimentaryForm)),
+          });
+          complimentaryNotice.innerHTML = `${esc(result.message)} <a href="${esc(result.ticketUrl)}" target="_blank" rel="noopener noreferrer">Open ticket</a>.`;
+          complimentaryNotice.classList.remove('d-none');
+          complimentaryForm.reset();
+          complimentaryKey.value = newIdempotencyKey();
+          await refresh();
+        } catch (error) {
+          showError(complimentaryError, error.message);
+        } finally {
+          submit.disabled = false;
+          $('.spinner-border', submit)?.classList.add('d-none');
+        }
+      });
+    }
+
+    list.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-tier-save], [data-tier-toggle]');
+      if (!button) return;
+      const row = button.closest('[data-tier-id]');
+      const tier = tiers.find((item) => String(item.id) === row.dataset.tierId);
+      if (!tier) return;
+      showError(errorBox, '');
+      button.disabled = true;
+      try {
+        if (button.hasAttribute('data-tier-save')) {
+          await api(`${base}/${encodeURIComponent(tier.id)}`, {
+            method: 'PUT',
+            body: {
+              name: $('[data-tier-name]', row).value,
+              price: $('[data-tier-price]', row).value,
+              capacity: $('[data-tier-capacity]', row).value,
+            },
+          });
+        } else if (tier.active) {
+          await api(`${base}/${encodeURIComponent(tier.id)}`, { method: 'DELETE' });
+        } else {
+          await api(`${base}/${encodeURIComponent(tier.id)}`, {
+            method: 'PUT',
+            body: { name: tier.name, price: tier.price, capacity: tier.capacity, active: true },
+          });
+        }
+        await refresh();
+      } catch (error) {
+        showError(errorBox, error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    refresh().catch((error) => showError(errorBox, error.message));
+  }
+
+  function initPublicBookingPage() {
+    const form = $('#publicBookingForm');
+    const root = $('.public-booking-page');
+    if (!form || !root) return;
+    const token = root.dataset.bookingToken;
+    const errorBox = $('#publicBookingError');
+    const submit = $('#publicBookingSubmit');
+    const buttonLabel = $('[data-booking-submit-label]', submit);
+    const ticketChoices = $$('input[name="tierId"]', form);
+    const idempotencyInput = $('#bookingIdempotencyKey');
+    const resultModal = new bootstrap.Modal($('#bookingResultModal'));
+    const resultTitle = $('#bookingResultTitle');
+    const resultMessage = $('#bookingResultMessage');
+    const resultTicketLink = $('#bookingResultTicketLink');
+    const resultContent = $('#bookingResultContent');
+    const resultIcon = $('#bookingResultIcon i');
+    $('#bookingResultModal').addEventListener('hide.bs.modal', () => {
+      if ($('#bookingResultModal').contains(document.activeElement)) document.activeElement.blur();
+    });
+    $('#bookingResultModal').addEventListener('hidden.bs.modal', () => submit.focus());
+    function showBookingResult(title, message, ticketUrl, state = 'error') {
+      resultTitle.textContent = title;
+      resultMessage.textContent = message;
+      resultContent.dataset.state = state;
+      resultIcon.className = `bi ${state === 'success' ? 'bi-check-circle' : state === 'warning' ? 'bi-exclamation-circle' : 'bi-x-circle'}`;
+      resultTicketLink.hidden = !ticketUrl;
+      if (ticketUrl) resultTicketLink.href = ticketUrl;
+      resultModal.show();
+    }
+    function whatsappDeliveryMessage(status) {
+      if (status === 'PENDING') return 'WhatsApp delivery is queued.';
+      if (status === 'SENT') return 'Your ticket was accepted by the WhatsApp provider.';
+      if (status === 'FAILED') return 'WhatsApp delivery failed. Download your ticket here or contact the organiser.';
+      return 'WhatsApp delivery was not queued. Download your ticket here or contact the organiser.';
+    }
+    let deliveryMonitor = 0;
+    function monitorWhatsApp(reference, ticketUrl, baseMessage, deliveryStatus) {
+      const monitor = ++deliveryMonitor;
+      if (deliveryStatus !== 'PENDING' || !reference) return;
+      let attempts = 0;
+      const update = async () => {
+        if (monitor !== deliveryMonitor) return;
+        attempts += 1;
+        try {
+          const result = await api(`/booking/status/${encodeURIComponent(reference)}`);
+          if (monitor !== deliveryMonitor) return;
+          const pendingTooLong = result.whatsappStatus === 'PENDING' && attempts >= 36;
+          const delivery = pendingTooLong
+            ? 'WhatsApp delivery is still pending. You can download your ticket here.'
+            : whatsappDeliveryMessage(result.whatsappStatus);
+          statusBox.className = `alert ${result.whatsappStatus === 'FAILED' ? 'alert-warning' : 'alert-success'} mt-3`;
+          statusBox.innerHTML = `${esc(baseMessage)} ${esc(delivery)} <a href="${esc(ticketUrl)}">Open your QR ticket</a>.`;
+          if ($('#bookingResultModal').classList.contains('show')) resultMessage.textContent = `${baseMessage} ${delivery}`;
+          if (result.whatsappStatus === 'PENDING' && !pendingTooLong) window.setTimeout(update, 5000);
+        } catch (error) {
+          if (monitor !== deliveryMonitor) return;
+          statusBox.className = 'alert alert-warning mt-3';
+          statusBox.innerHTML = `Could not check WhatsApp delivery: ${esc(error.message)} <a href="${esc(ticketUrl)}">Open your QR ticket</a>.`;
+          if ($('#bookingResultModal').classList.contains('show')) {
+            resultMessage.textContent = `${baseMessage} Could not check WhatsApp delivery: ${error.message}`;
+          }
+        }
+      };
+      window.setTimeout(update, 5000);
+    }
+    const newIdempotencyKey = () => {
+      if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    };
+    idempotencyInput.value = newIdempotencyKey();
+    const statusBox = document.createElement('div');
+    statusBox.id = 'publicBookingStatus';
+    statusBox.className = 'alert d-none mt-3';
+    statusBox.setAttribute('role', 'status');
+    statusBox.setAttribute('aria-live', 'polite');
+    form.appendChild(statusBox);
+
+    if (buttonLabel) buttonLabel.textContent = 'Continue to payment';
+
+    async function checkStatus(reference) {
+      const result = await api(`/booking/status/${encodeURIComponent(reference)}`);
+      if (result.status === 'CONFIRMED' && result.ticketUrl) {
+        statusBox.className = 'alert alert-success mt-3';
+        statusBox.innerHTML = `Ticket confirmed for ${esc(result.eventName)}. <a href="${esc(result.ticketUrl)}">Open your QR ticket</a>.`;
+        const message = result.testPayment ? 'No money was charged. Your test ticket is ready.' : 'Your payment was verified and your ticket is ready.';
+        showBookingResult(result.testPayment ? 'Test payment successful' : 'Payment successful',
+          `${message} ${whatsappDeliveryMessage(result.whatsappStatus)}`, result.ticketUrl, 'success');
+        monitorWhatsApp(reference, result.ticketUrl, message, result.whatsappStatus);
+        submit.disabled = false;
+        return true;
+      }
+      if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(result.status)) {
+        statusBox.className = 'alert alert-danger mt-3';
+        statusBox.textContent = `This booking is ${result.status.toLowerCase()}. No ticket was confirmed. Please try again or contact the organiser.`;
+        showBookingResult('Payment failed', statusBox.textContent);
+        submit.disabled = false;
+        idempotencyInput.value = newIdempotencyKey();
+        return true;
+      }
+      if (result.status === 'REVIEW') {
+        statusBox.className = 'alert alert-warning mt-3';
+        statusBox.textContent = 'Your payment needs to be checked by the event organiser before a ticket can be confirmed. Please contact the organiser and share your booking reference.';
+        showBookingResult('Payment needs review', statusBox.textContent, null, 'warning');
+        submit.disabled = false;
+        return true;
+      }
+      statusBox.className = 'alert alert-info mt-3';
+      statusBox.textContent = 'Waiting for SplashPay to verify your payment. Keep this page open; your ticket will appear here when confirmed.';
+      return false;
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      deliveryMonitor += 1;
+      showError(errorBox, '');
+      statusBox.classList.add('d-none');
+      if (!form.checkValidity()) {
+        const invalid = form.querySelector(':invalid');
+        const label = invalid?.labels?.[0]?.textContent.trim();
+        return showBookingResult('Booking failed', `${label ? `${label}: ` : ''}${invalid?.validationMessage || 'Check your booking details and try again.'}`);
+      }
+      const selected = ticketChoices.find((choice) => choice.checked);
+      if (!selected) {
+        showError(errorBox, 'Choose an available ticket tier.');
+        return showBookingResult('Booking failed', 'Choose an available ticket tier.');
+      }
+      submit.disabled = true;
+      $('.spinner-border', submit)?.classList.remove('d-none');
+      try {
+        const values = Object.fromEntries(new FormData(form).entries());
+        const result = await api(`/book/${encodeURIComponent(token)}/reservations`, { method: 'POST', body: values });
+        statusBox.className = `alert ${result.status === 'CONFIRMED' ? 'alert-success' : 'alert-info'} mt-3`;
+        statusBox.classList.remove('d-none');
+        if (result.ticketUrl) {
+          statusBox.innerHTML = `${esc(result.message)} <a href="${esc(result.ticketUrl)}">Open your QR ticket</a>.`;
+          showBookingResult(result.testPayment ? 'Test payment successful' : 'Payment successful',
+            `${result.message} ${whatsappDeliveryMessage(result.whatsappStatus)}`, result.ticketUrl, 'success');
+          monitorWhatsApp(result.reference, result.ticketUrl, result.message, result.whatsappStatus);
+          submit.disabled = false;
+          return;
+        }
+        statusBox.textContent = `${result.message} Booking reference: ${result.reference}.`;
+        if (result.reference) {
+          let attempts = 0;
+          const poll = async () => {
+            attempts += 1;
+            try {
+              const finished = await checkStatus(result.reference);
+              statusBox.classList.remove('d-none');
+              if (!finished && attempts < 240) window.setTimeout(poll, 5000);
+              else if (attempts >= 240 && !finished) {
+                submit.disabled = false;
+                showBookingResult('Payment still pending', 'Payment verification timed out. Contact the organiser with your booking reference before trying again.', null, 'warning');
+              }
+            } catch (error) {
+              showError(errorBox, error.message);
+              showBookingResult('Booking status unavailable', error.message);
+              submit.disabled = false;
+            }
+          };
+          window.setTimeout(poll, 5000);
+        } else {
+          submit.disabled = false;
+        }
+      } catch (error) {
+        showError(errorBox, error.message);
+        showBookingResult('Booking failed', error.message);
+        submit.disabled = false;
+      } finally {
+        $('.spinner-border', submit)?.classList.add('d-none');
+      }
+    });
+  }
+
+  function initSalesDashboard(eventId) {
+    const root = $('#salesDashboard');
+    if (!root) return;
+    const summaryBox = $('#salesSummary');
+    const insightBox = $('#salesInsight');
+    const tierBox = $('#salesTiers');
+    const attendeeBox = $('#salesAttendees');
+    const search = $('#salesSearch');
+    const tierFilter = $('#salesTierFilter');
+    const prev = $('#salesPrev');
+    const next = $('#salesNext');
+    const pageInfo = $('#salesPageInfo');
+    const errorBox = $('#salesError');
+    const money = (value) => `TSh ${Number(value).toLocaleString('en-US')}`;
+    let page = 1;
+    let timer = null;
+    let filterBuilt = false;
+
+    async function load() {
+      showError(errorBox, '');
+      const params = new URLSearchParams({ page });
+      if (tierFilter.value) params.set('tierId', tierFilter.value);
+      if (search.value.trim()) params.set('q', search.value.trim());
+      try {
+        const { summary, tiers, attendees, total, pageSize } = await api(`/api/events/${eventId}/ticket-sales?${params}`);
+        summaryBox.innerHTML = [
+          ['Money collected', money(summary.revenue), `${summary.paidTickets} paid ticket${summary.paidTickets === 1 ? '' : 's'}`],
+          ['Tickets available', summary.available.toLocaleString('en-US'), `of ${summary.capacity.toLocaleString('en-US')} total capacity`],
+          ['Complimentary', summary.complimentaryTickets.toLocaleString('en-US'), 'issued free'],
+          ['Awaiting payment', summary.pendingPayments.toLocaleString('en-US'), 'pending checkouts'],
+        ].map(([label, value, note]) => `<div class="sales-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></div>`).join('');
+        insightBox.innerHTML = summary.bestSeller
+          ? `<strong>Best seller: ${esc(summary.bestSeller.name)}</strong> — ${summary.bestSeller.tickets} ticket${summary.bestSeller.tickets === 1 ? '' : 's'} (${summary.bestSeller.share}% of paid sales)${summary.topRevenue && summary.topRevenue.name !== summary.bestSeller.name ? `. Highest earner: ${esc(summary.topRevenue.name)} at ${money(summary.topRevenue.revenue)}.` : '.'}`
+          : 'No paid sales yet. Insights appear after the first ticket is bought.';
+        if (summary.testTickets) insightBox.innerHTML += `<br><small class="muted">${summary.testTickets} test ticket(s) are excluded from money collected.</small>`;
+        const maxPaid = Math.max(1, ...tiers.map((tier) => tier.paid));
+        tierBox.innerHTML = tiers.length
+          ? `<div class="sales-tier-grid sales-tier-head"><span>Ticket type</span><span>Price</span><span>Sold</span><span>Available</span><span>Collected</span></div>${tiers.map((tier) => `
+            <div class="sales-tier-grid ${tier.id === summary.bestSellerId ? 'is-top' : ''}">
+              <span><b>${esc(tier.name)}</b>${tier.id === summary.bestSellerId ? ' <em class="sales-top-badge">Top seller</em>' : ''}${tier.active ? '' : ' <small class="muted">(off sale)</small>'}
+                <i class="sales-bar"><i style="width:${Math.round((tier.paid / maxPaid) * 100)}%"></i></i></span>
+              <span>${money(tier.price)}</span>
+              <span>${tier.paid + tier.complimentary + tier.test} <small class="muted">/ ${tier.capacity} (${tier.soldPercent}%)</small></span>
+              <span>${tier.available}${tier.reserved ? ` <small class="muted">(${tier.reserved} held)</small>` : ''}</span>
+              <span><b>${money(tier.revenue)}</b></span>
+            </div>`).join('')}`
+          : '<p class="muted">Add a ticket price to start tracking sales.</p>';
+        if (!filterBuilt) {
+          tierFilter.innerHTML = '<option value="">All ticket types</option>' + tiers.map((tier) => `<option value="${esc(tier.id)}">${esc(tier.name)}</option>`).join('');
+          filterBuilt = true;
+        }
+        const label = { PAID: 'Paid', COMPLIMENTARY: 'Complimentary', TEST: 'Test (unpaid)' };
+        attendeeBox.innerHTML = attendees.length
+          ? `<div class="sales-attendee-list">${attendees.map((a) => `
+            <div class="sales-attendee-row">
+              <span><strong>${esc(a.name)}</strong><small>+${esc(a.phone)} · ${esc(a.reference)}</small></span>
+              <span>${esc(a.tierName)}<small>${esc(label[a.type] || a.type)}</small></span>
+              <span>${a.type === 'PAID' ? money(a.amount) : '—'}<small>${new Date(a.purchasedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small></span>
+              <span>${esc(a.attendanceStatus)}</span>
+            </div>`).join('')}</div>`
+          : '<p class="muted">No attendees match.</p>';
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        pageInfo.textContent = `${total} attendee${total === 1 ? '' : 's'} · page ${page} of ${pages}`;
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+      } catch (error) {
+        showError(errorBox, error.message);
+      }
+    }
+
+    $('#salesRefresh').addEventListener('click', load);
+    tierFilter.addEventListener('change', () => { page = 1; load(); });
+    search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 300); });
+    prev.addEventListener('click', () => { page -= 1; load(); });
+    next.addEventListener('click', () => { page += 1; load(); });
+    load();
+  }
+
   function initEventPage() {
     const root = $('#eventPage');
     const eventId = root.dataset.eventId;
     const base = `/api/events/${eventId}`;
     const PAGE_SIZE = 20;
+    initTicketTierManager(eventId);
+    initSalesDashboard(eventId);
+    if (root.dataset.bookingEvent === 'true') {
+      const editForm = $('#editEventForm');
+      const studioLayout = $('.studio-layout', editForm);
+      Array.from(studioLayout.children).forEach((section) => {
+        if (section.id === 'editEventError' || section.id === 'editEventNameField' || section.id === 'bookingEventEditFields') return;
+        section.classList.add('d-none');
+        section.querySelectorAll('input, textarea, select, button').forEach((control) => { control.disabled = true; });
+      });
+      editForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const errorBox = $('#editEventError');
+        showError(errorBox, '');
+        if (!editForm.checkValidity()) {
+          editForm.reportValidity();
+          return;
+        }
+        setBusy(editForm, true);
+        try {
+          const result = await api(base, { method: 'PATCH', form: new FormData(editForm) });
+          toast(result.message);
+          window.location.reload();
+        } catch (error) {
+          showError(errorBox, error.message);
+          setBusy(editForm, false);
+        }
+      });
+      const deleteButton = $('#btnDeleteEvent');
+      if (deleteButton) {
+        deleteButton.addEventListener('click', async () => {
+          if (!window.confirm('Delete this event, all ticket records and generated tickets? This cannot be undone.')) return;
+          deleteButton.disabled = true;
+          try {
+            const result = await api(base, { method: 'DELETE' });
+            window.location.href = result.redirect;
+          } catch (error) {
+            deleteButton.disabled = false;
+            toast(error.message, 'danger');
+          }
+        });
+      }
+      return;
+    }
 
-    const state = { guests: [], busy: {}, page: 1, query: '', selected: new Set(), timer: null };
+    const state = { guests: [], busy: {}, page: 1, pages: 1, total: 0, filteredCount: 0, query: '', selected: new Set(), timer: null, searchTimer: null };
 
     const rowsEl = $('#guestRows');
     const countEl = $('#guestCount');
@@ -494,27 +1026,19 @@
     const pill = (status, label) => `<span class="status-pill st-${esc(status)}">${esc(label || status.replace('_', ' '))}</span>`;
     const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dar_es_Salaam' }) : '');
 
-    function filtered() {
-      const q = state.query.trim().toLowerCase();
-      if (!q) return state.guests;
-      return state.guests.filter((g) => g.guestName.toLowerCase().includes(q) || g.phoneNumber.includes(q.replace(/\D/g, '') || '\u0000'));
-    }
-
     function render() {
       const cardError = $('#cardGenerationError');
       cardError.textContent = state.busy.cardError || '';
       cardError.classList.toggle('d-none', !state.busy.cardError);
-      const list = filtered();
-      const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-      state.page = Math.min(state.page, pages);
-      const slice = list.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+      const list = state.guests;
+      const pages = Math.max(1, state.pages);
 
-      if (!state.guests.length) {
+      if (!state.total) {
         rowsEl.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-5"><i class="bi bi-people fs-1 d-block mb-2"></i>No guests yet. Add one or upload a CSV/Excel list.</td></tr>';
-      } else if (!slice.length) {
+      } else if (!list.length) {
         rowsEl.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No guests match your search.</td></tr>';
       } else {
-        rowsEl.innerHTML = slice
+        rowsEl.innerHTML = list
           .map(
             (g) => `<tr data-id="${g.id}">
               <td><input class="form-check-input row-check" type="checkbox" value="${g.id}" ${state.selected.has(g.id) ? 'checked' : ''} aria-label="Select ${esc(g.guestName)}"></td>
@@ -534,17 +1058,17 @@
           .join('');
       }
 
-      countEl.textContent = `${list.length} guest${list.length === 1 ? '' : 's'}${state.query ? ' (filtered)' : ''}`;
-      const firstVisible = list.length ? (state.page - 1) * PAGE_SIZE + 1 : 0;
-      const lastVisible = Math.min(state.page * PAGE_SIZE, list.length);
-      rangeEl.textContent = `Showing ${firstVisible}–${lastVisible} of ${list.length} guest${list.length === 1 ? '' : 's'}`;
+      countEl.textContent = `${state.filteredCount} guest${state.filteredCount === 1 ? '' : 's'}${state.query ? ' found' : ''}`;
+      const firstVisible = state.filteredCount ? (state.page - 1) * PAGE_SIZE + 1 : 0;
+      const lastVisible = Math.min(state.page * PAGE_SIZE, state.filteredCount);
+      rangeEl.textContent = `Showing ${firstVisible}–${lastVisible} of ${state.filteredCount} guest${state.filteredCount === 1 ? '' : 's'}`;
       pagerEl.innerHTML =
         pages > 1
           ? `<button class="btn btn-outline-secondary" data-page="${state.page - 1}" ${state.page === 1 ? 'disabled' : ''}>‹</button>
              <button class="btn btn-outline-secondary disabled">${state.page} / ${pages}</button>
              <button class="btn btn-outline-secondary" data-page="${state.page + 1}" ${state.page === pages ? 'disabled' : ''}>›</button>`
           : '';
-      $('#selectAll').checked = slice.length > 0 && slice.every((g) => state.selected.has(g.id));
+      $('#selectAll').checked = list.length > 0 && list.every((g) => state.selected.has(g.id));
     }
 
     async function loadStats() {
@@ -564,9 +1088,14 @@
     async function refresh() {
       clearTimeout(state.timer);
       try {
-        const data = await api(`${base}/guests`);
+        const query = new URLSearchParams({ page: String(state.page), q: state.query });
+        const data = await api(`${base}/guests?${query}`);
         state.guests = data.guests;
         state.busy = data.busy;
+        state.page = data.page;
+        state.pages = data.pages;
+        state.total = data.total;
+        state.filteredCount = data.filteredCount;
         render();
         loadStats();
       } catch (e) {
@@ -582,16 +1111,17 @@
     $('#guestSearch').addEventListener('input', (e) => {
       state.query = e.target.value;
       state.page = 1;
-      render();
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(refresh, 250);
     });
     pagerEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-page]');
       if (!b || b.disabled) return;
       state.page = Number(b.dataset.page);
-      render();
+      refresh();
     });
     $('#selectAll').addEventListener('change', (e) => {
-      const list = filtered().slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+      const list = state.guests;
       list.forEach((g) => (e.target.checked ? state.selected.add(g.id) : state.selected.delete(g.id)));
       render();
     });
@@ -804,6 +1334,10 @@
         graduation: ['Graduation', 'Mahafali'],
         'send-off': ['Send-off', 'Send-off'],
         confirmation: ['Confirmation', 'Kipaimara'],
+        movie: ['Movie screening', 'Filamu'],
+        'sports-marathon': ['Sports & marathon', 'Michezo na Marathoni'],
+        'comedy-show': ['Comedy show', 'Vichekesho'],
+        'music-concert': ['Music concert', 'Tamasha la muziki'],
       };
       const categoryLabel = categoryLabels[$('#studioCard').dataset.category] || ['Event', 'Tukio'];
       $('#studioCategory').textContent = `${categoryLabel[cardLanguage === 'sw' ? 1 : 0]} ${cardLanguage === 'sw' ? ' · Mwaliko' : 'Invitation'}`;
@@ -887,6 +1421,11 @@
       $('#editTextPositionValue').textContent = String(position);
       $('#editLetterSpacingValue').textContent = String(spacing);
       const selectedTemplate = editEventForm.querySelector('input[name="templateId"]:checked');
+      const selectedImageTemplate = selectedTemplate?.dataset.imageTemplate === 'true';
+      $('#studioCard').classList.toggle('studio-card-image-template', selectedImageTemplate && !studioBackgroundObjectUrl);
+      const paletteInput = $('#editAccentColor');
+      if (paletteInput) paletteInput.disabled = selectedImageTemplate;
+      editEventForm.querySelectorAll('.studio-palette').forEach((button) => { button.disabled = selectedImageTemplate; });
       if (studioBackgroundObjectUrl) {
         studioPreviewImage.src = studioBackgroundObjectUrl;
       } else if (selectedTemplate && selectedTemplate.value !== 'custom') {
@@ -1207,6 +1746,7 @@
 
   /* ------------------------------------------------------------------ */
   document.addEventListener('DOMContentLoaded', () => {
+    initTicketDesignPickers();
     $$('[data-password-toggle]').forEach((toggle) => {
       toggle.addEventListener('click', () => {
         const input = toggle.parentElement.querySelector('input');
@@ -1244,6 +1784,7 @@
     }
     if ($('#eventModal')) initDashboard();
     if ($('#eventPage')) initEventPage();
+    if ($('.public-booking-page')) initPublicBookingPage();
     if ($('#scannerPage')) initScanner();
     initPackageStore();
     initAdminPackageGrants();

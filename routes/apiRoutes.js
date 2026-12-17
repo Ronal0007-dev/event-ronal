@@ -7,6 +7,8 @@ const events = require('../controllers/eventController');
 const guests = require('../controllers/guestController');
 const checkin = require('../controllers/checkinController');
 const payments = require('../controllers/paymentController');
+const reports = require('../controllers/eventReportController');
+const bookings = require('../controllers/bookingController');
 
 const router = express.Router();
 router.use(requireUserOrAdmin);
@@ -21,11 +23,11 @@ const requireAdminApi = (req, res, next) => {
 
 // Templates & events
 router.get('/templates', requireAuth, events.listTemplates);
-router.post('/events', requireAuth, backgroundUpload.single('customBackground'), events.createEvent);
+router.post('/events', requireAuth, backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'ticketLogo', maxCount: 1 }]), events.createEvent);
 router.patch(
   '/events/:id',
   loadAccessibleEvent,
-  backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'personalLogo', maxCount: 1 }]),
+  backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'personalLogo', maxCount: 1 }, { name: 'ticketLogo', maxCount: 1 }]),
   events.updateEvent
 );
 router.delete('/events/:id', loadAccessibleEvent, events.deleteEvent);
@@ -34,6 +36,13 @@ router.get('/events/:id/canvas-design', loadAccessibleEvent, events.getCanvasDes
 router.put('/events/:id/canvas-design', loadAccessibleEvent, events.saveCanvasDesign);
 router.delete('/events/:id/canvas-design', loadAccessibleEvent, events.deleteCanvasDesign);
 router.get('/events/:id/stats', loadAccessibleEvent, events.stats);
+router.get('/events/:id/report', loadAccessibleEvent, reports.download);
+router.get('/events/:id/ticket-tiers', loadAccessibleEvent, bookings.listTiers);
+router.get('/events/:id/ticket-sales', loadAccessibleEvent, bookings.salesOverview);
+router.post('/events/:id/ticket-tiers', loadAccessibleEvent, bookings.createTier);
+router.post('/events/:id/complimentary-tickets', loadAccessibleEvent, bookings.issueComplimentaryTicket);
+router.put('/events/:id/ticket-tiers/:tierId', loadAccessibleEvent, bookings.updateTier);
+router.delete('/events/:id/ticket-tiers/:tierId', loadAccessibleEvent, bookings.deactivateTier);
 
 // Guests
 router.get('/events/:id/guests', loadAccessibleEvent, guests.list);

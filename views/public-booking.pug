@@ -1,0 +1,87 @@
+extends layout
+
+block content
+  .frame.public-booking-page(data-booking-token=event.token)
+    header.public-booking-heading
+      span.section-kicker= event.category
+      h1= event.name
+      if testPayment
+        .alert.alert-warning(role='status') Local test mode: no payment will be collected. Test tickets use event capacity and may consume an organiser WhatsApp credit.
+      p.public-booking-fact
+        span: i.bi.bi-calendar-event(aria-hidden='true')
+        = event.date
+      p.public-booking-fact
+        span: i.bi.bi-geo-alt(aria-hidden='true')
+        = event.venue
+        if event.address
+          |  · #{event.address}
+      if event.description
+        p.public-booking-description= event.description
+      if event.details.length
+        dl.public-booking-details
+          each detail in event.details
+            div
+              dt= detail.label
+              dd= detail.value
+    .public-booking-layout
+      section.public-ticket-panel(aria-labelledby='ticketOptionsTitle')
+        h2#ticketOptionsTitle= ticketCategory === 'sports-marathon' ? 'Choose your race distance' : 'Choose a ticket'
+        p.muted= ticketCategory === 'sports-marathon' ? 'Select the distance you will run. Each registration is for one runner.' : 'Each reservation is for one attendee. There is no seat selection.'
+        if event.tiers.some((tier) => tier.available > 0)
+          form#publicBookingForm(novalidate)
+            .alert.alert-danger.d-none#publicBookingError(role='alert')
+            input#bookingIdempotencyKey(type='hidden' name='idempotencyKey')
+            .ticket-tier-options
+              each tier, index in event.tiers
+                label.public-ticket-option(class=tier.available < 1 ? 'is-sold-out' : '')
+                  input(type='radio' name='tierId' value=tier.id required disabled=tier.available < 1 checked=index === 0 && tier.available > 0)
+                  span.public-ticket-copy
+                    strong= tier.name
+                    small= tier.available > 0 ? `${tier.available.toLocaleString('en-US')} remaining` : 'Sold out'
+                  strong.public-ticket-price= `TSh ${tier.price.toLocaleString('en-US')}`
+            .public-booking-fields
+              label.form-label(for='bookingName') Attendee name
+              input#bookingName.form-control(type='text' name='name' minlength='2' maxlength='255' autocomplete='name' required)
+              label.form-label(for='bookingPhone') Mobile money phone number
+              input#bookingPhone.form-control(type='tel' name='phone' placeholder='0712 345 678' autocomplete='tel' required)
+              label.form-label(for='bookingWhatsapp') WhatsApp number for your ticket
+              input#bookingWhatsapp.form-control(type='tel' name='whatsappNumber' placeholder='0712 345 678' autocomplete='tel' required)
+              small.muted We will use this number to send your ticket and download link on WhatsApp.
+              label.form-label(for='bookingEmail') Email #[span.muted (optional)]
+              input#bookingEmail.form-control(type='email' name='email' maxlength='254' autocomplete='email')
+            button.btn.btn-primary#publicBookingSubmit(type='submit')
+              span.spinner-border.spinner-border-sm.me-2.d-none(aria-hidden='true')
+              span(data-booking-submit-label) Reserve ticket
+        else if event.tiers.length
+          .empty-note
+            span.empty-icon: i.bi.bi-ticket-perforated(aria-hidden='true')
+            h3 Tickets are sold out
+            p All tickets for this event have been reserved or sold.
+        else
+          .empty-note
+            span.empty-icon: i.bi.bi-ticket-perforated(aria-hidden='true')
+            h3 Tickets are not on sale yet
+            p Check back with the event organiser for ticket availability.
+      aside.public-booking-aside
+        h2 Your ticket
+        img.ticket-public-preview(src=`/ticket-preview/${event.ticketDesign || 'classic'}?color=${encodeURIComponent(event.ticketColor || '#0f2a1d')}&category=${encodeURIComponent(event.ticketCategory || '')}` alt='Sample of the ticket design' loading='lazy')
+        p.small Sample only. Your ticket will include your details and a unique entry QR code.
+        i.bi.bi-shield-check(aria-hidden='true')
+        h2 Secure booking
+        if testPayment
+          p Test payments are simulated on this computer. No money is charged.
+        else
+          p Tickets are confirmed after SplashPay verifies your mobile-money payment. Complimentary tickets are issued only by the event organiser or administrator.
+        p.small Each confirmed ticket is linked to a unique QR code for event entry.
+
+  .modal.fade#bookingResultModal(tabindex='-1' aria-labelledby='bookingResultTitle' aria-hidden='true')
+    .modal-dialog.modal-dialog-centered
+      .modal-content
+        .booking-result-content#bookingResultContent
+          button.btn-close.booking-result-dismiss(type='button' data-bs-dismiss='modal' aria-label='Close')
+          span.booking-result-icon#bookingResultIcon(aria-hidden='true'): i.bi.bi-check-circle
+          h2#bookingResultTitle Booking result
+          p#bookingResultMessage(role='status')
+          .booking-result-actions
+            a.btn.btn-primary#bookingResultTicketLink(href='#' hidden) Open QR ticket
+            button.btn.btn-outline-primary(type='button' data-bs-dismiss='modal') Close

@@ -12,7 +12,7 @@ const backgroundUpload = multer({
     destination: UPLOAD_DIR,
     filename: (req, file, cb) => cb(null, `bg-${crypto.randomBytes(12).toString('hex')}${IMAGE_TYPES[file.mimetype]}`),
   }),
-  limits: { fileSize: 8 * 1024 * 1024, files: 2 },
+  limits: { fileSize: 8 * 1024 * 1024, files: 3 },
   fileFilter: (req, file, cb) => {
     if (IMAGE_TYPES[file.mimetype]) return cb(null, true);
     return cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'customBackground'), false);

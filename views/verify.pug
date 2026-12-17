@@ -5,10 +5,11 @@ block content
     .public-card.text-center
       if valid
         i.bi.bi-patch-check-fill.text-success.display-3
-        h1.h4.fw-bold.mt-2 Valid invitation
-        p.text-muted.mb-3 This card is registered for:
+        h1.h4.fw-bold.mt-2= isTicket ? 'Valid ticket' : 'Valid invitation'
+        p.text-muted.mb-3= isTicket ? 'This ticket is registered to:' : 'This card is registered for:'
         .fs-4.fw-bold= guestName
-        .badge.text-bg-primary.mb-3= cardType + ' card'
+        unless isTicket
+          .badge.text-bg-primary.mb-3= cardType + ' card'
         p.mb-1.fw-semibold= eventName
         p.text-muted.small.mb-1= when
         p.text-muted.small= venue
@@ -19,4 +20,4 @@ block content
       else
         i.bi.bi-x-octagon-fill.text-danger.display-3
         h1.h4.fw-bold.mt-2 Invalid ticket
-        p.text-muted.mb-0 This code does not match any invitation in our system.
+        p.text-muted.mb-0 This code does not match any ticket or invitation in our system.

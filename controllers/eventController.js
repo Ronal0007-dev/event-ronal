@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs/promises');
 const path = require('path');
+const crypto = require('node:crypto');
 const sharp = require('sharp');
 const { Op, fn, col } = require('sequelize');
 const { User, CardTemplate, Event, Guest } = require('../models');
@@ -8,11 +9,15 @@ const { parseLocalEat, formatDateTime, formatEventYear, formatLocalEatInput } = 
 const { appUrl } = require('../services/cardGeneratorService');
 const { deleteEvent: removeEvent, removeCustomBackground } = require('../services/eventDeletionService');
 const { BY_KEY, CATEGORY_COLORS, SWATCHES, HEX_RE, renderDesign } = require('../services/templateDesigns');
-const { startCardJob, isEventBusy } = require('./guestController');
+const { WEDDING_IMAGE_BY_KEY } = require('../services/weddingImageTemplates');
+const { startCardJob, isEventBusy: isInvitationEventBusy } = require('./guestController');
 const { defaultDesign, valuesForEvent, validateAndUpdates } = require('../services/canvasDesignService');
 const CardDesign = require('../public/js/card-design');
 const { packages } = require('../services/packageCatalog');
 const { sanitizeText } = require('../utils/sanitizeInput');
+const { invitedCounts } = require('../services/invitationStatsService');
+const { parseBookingDetails, formatBookingDetails } = require('../utils/bookingEventDetails');
+const { startEventTicketJob, isTicketJobRunning, TICKET_DESIGNS } = require('../services/ticketGeneratorService');
 const {
   defaultTypographySettings,
   getTypographySettings,
@@ -30,7 +35,15 @@ const CATEGORY_META = {
   graduation: { label: 'Graduation party', sw: 'Mahafali', blurb: 'Primary school to university' },
   'send-off': { label: 'Send-off', sw: 'Send-off', blurb: 'New journeys, new homes' },
   confirmation: { label: 'Confirmation', sw: 'Kipaimara', blurb: 'Church and faith celebrations' },
+  movie: { label: 'Movies', sw: 'Filamu', blurb: 'Screenings, premieres and film nights' },
+  'sports-marathon': { label: 'Sports & marathons', sw: 'Michezo na marathoni', blurb: 'Race entries, sports and active events' },
+  'comedy-show': { label: 'Comedy shows', sw: 'Vichekesho', blurb: 'Live stand-up and comedy nights' },
+  'music-concert': { label: 'Music concerts', sw: 'Tamasha la muziki', blurb: 'Live performances and music festivals' },
 };
+const BOOKING_CATEGORIES = new Set(['movie', 'sports-marathon', 'comedy-show', 'music-concert']);
+async function isEventBusy(eventId) {
+  return isTicketJobRunning(eventId) || isInvitationEventBusy(eventId);
+}
 for (const key of Object.keys(CATEGORY_META)) CATEGORY_META[key].color = CATEGORY_COLORS[key];
 
 function isHttpUrl(value) {
@@ -48,7 +61,6 @@ exports.dashboard = async (req, res) => {
     Event.findAll({
       where: { userId: req.session.userId },
       order: [['eventDate', 'DESC']],
-      limit: 50,
     }),
   ]);
 
@@ -62,7 +74,7 @@ exports.dashboard = async (req, res) => {
           raw: true,
         })
       : [];
-  const [totals, attendedRows] = await Promise.all([groupCount(), groupCount({ attendanceStatus: 'ATTENDED' })]);
+  const [totals, attendedRows, invited] = await Promise.all([groupCount(), groupCount({ attendanceStatus: 'ATTENDED' }), invitedCounts(ids)]);
   const countMap = {};
   totals.forEach((r) => (countMap[r.eventId] = { total: Number(r.n), attended: 0 }));
   attendedRows.forEach((r) => {
@@ -89,12 +101,14 @@ exports.dashboard = async (req, res) => {
       id: e.id,
       eventName: e.eventName,
       category: e.category,
+      isTicketEvent: Boolean(e.publicBookingToken),
       meta: CATEGORY_META[e.category],
       when: formatDateTime(e.eventDate),
       venue: e.venue,
       venueAddress: e.venueAddress || '',
       total: countMap[e.id]?.total || 0,
       attended: countMap[e.id]?.attended || 0,
+      invited: invited.get(Number(e.id)) || 0,
     })),
   });
 };
@@ -106,7 +120,12 @@ exports.listTemplates = async (req, res) => {
     if (!CardTemplate.CATEGORIES.includes(category)) {
       return res.status(400).json({ ok: false, message: 'Unknown category.' });
     }
+    if (BOOKING_CATEGORIES.has(category)) {
+      return res.json({ ok: true, defaultColor: CATEGORY_COLORS[category], templates: [] });
+    }
     where.category = category;
+  } else {
+    where.category = { [Op.notIn]: [...BOOKING_CATEGORIES] };
   }
   const templates = await CardTemplate.findAll({
     where,
@@ -121,21 +140,26 @@ exports.listTemplates = async (req, res) => {
       name: t.name,
       category: t.category,
       previewUrl: t.backgroundImageUrl,
-      dynamic: Boolean(t.designKey), // dynamic previews accept ?color=#rrggbb
+      dynamic: Boolean(t.designKey && !WEDDING_IMAGE_BY_KEY[t.designKey]), // SVG previews accept ?color=#rrggbb
     })),
   });
 };
 
 exports.createEvent = async (req, res) => {
   const body = req.body || {};
-  const uploaded = req.file ? `/uploads/${req.file.filename}` : null;
+  const bgFile = req.files?.customBackground?.[0] || null;
+  const logoUpload = req.files?.ticketLogo?.[0] || null;
+  const uploaded = bgFile ? `/uploads/${bgFile.filename}` : null;
   const fail = async (status, message) => {
-    if (req.file) await fs.unlink(req.file.path).catch(() => {});
+    await Promise.all([bgFile, logoUpload].filter(Boolean).map((file) => fs.unlink(file.path).catch(() => {})));
     return res.status(status).json({ ok: false, message });
   };
 
   const category = sanitizeText(body.category);
   const eventName = sanitizeText(body.eventName);
+  const description = sanitizeText(body.description);
+  const isBookingEvent = BOOKING_CATEGORIES.has(category);
+  const parsedBookingDetails = isBookingEvent ? parseBookingDetails(category, body) : { details: null, error: null };
   const familyDescriptionEn = sanitizeText(body.familyDescriptionEn);
   const familyDescriptionSw = sanitizeText(body.familyDescriptionSw);
   const brideName = sanitizeText(body.brideName);
@@ -153,6 +177,8 @@ exports.createEvent = async (req, res) => {
   const mapsLink = sanitizeText(body.mapsLink);
   const eventDate = parseLocalEat(sanitizeText(body.eventDate));
   const accentColor = sanitizeText(body.accentColor).toLowerCase() || CATEGORY_COLORS[category] || '#e4572e';
+  const ticketColor = sanitizeText(body.ticketColor).toLowerCase() || '#0f2a1d';
+  const ticketDesign = sanitizeText(body.ticketDesign) || 'classic';
   const cardLanguage = sanitizeText(body.cardLanguage);
   const roseCorners = body.roseCorners === 'true' || body.roseCorners === true;
   const templateChoice = sanitizeText(body.templateId);
@@ -163,6 +189,12 @@ exports.createEvent = async (req, res) => {
 
   if (!CardTemplate.CATEGORIES.includes(category)) return fail(422, 'Please choose a valid event category.');
   if (eventName.length < 3 || eventName.length > 160) return fail(422, 'Event name must be 3–160 characters.');
+  if (description.length > 2000) return fail(422, 'Event description must be no longer than 2,000 characters.');
+  if (parsedBookingDetails.error) return fail(422, parsedBookingDetails.error);
+  if (isBookingEvent && (!TICKET_DESIGNS.includes(ticketDesign) || !HEX_RE.test(ticketColor))) {
+    return fail(422, 'Choose a valid ticket design and colour.');
+  }
+  if (isBookingEvent && uploaded) return fail(422, 'Ticket events use a generated ticket design and do not accept invitation backgrounds.');
   if (familyDescriptionEn.length > 500 || familyDescriptionSw.length > 500) {
     return fail(422, 'Family invitation wording must be no longer than 500 characters in each language.');
   }
@@ -178,34 +210,42 @@ exports.createEvent = async (req, res) => {
     return fail(422, 'Enter both couple names for this invitation.');
   }
   if (!eventDate) return fail(422, 'Please provide a valid event date and time.');
-  if (!HEX_RE.test(accentColor)) return fail(422, 'Pick a valid card colour.');
+  if (!isBookingEvent && !HEX_RE.test(accentColor)) return fail(422, 'Pick a valid card colour.');
   if (venue.length < 2 || venue.length > 255 || venueAddress.length > 255) {
     return fail(422, 'Venue must be 2–255 characters and its address no longer than 255 characters.');
   }
   if (mapsLink.length > 500 || (mapsLink && !isHttpUrl(mapsLink))) return fail(422, 'The map link must be a valid HTTP or HTTPS URL no longer than 500 characters.');
-  if (!['en', 'sw'].includes(cardLanguage)) return fail(422, 'Choose English or Swahili for the invitation card.');
-  if (dressCodeEnabled && (!HEX_RE.test(dressCodeColor1) || !HEX_RE.test(dressCodeColor2))) {
+  if (!isBookingEvent && !['en', 'sw'].includes(cardLanguage)) return fail(422, 'Choose English or Swahili for the invitation card.');
+  if (!isBookingEvent && dressCodeEnabled && (!HEX_RE.test(dressCodeColor1) || !HEX_RE.test(dressCodeColor2))) {
     return fail(422, 'Choose two valid dress-code colours or leave the dress code turned off.');
   }
-  if (typography.error) return fail(422, typography.error);
+  if (!isBookingEvent && typography.error) return fail(422, typography.error);
 
-  // A template is required unless a custom background was uploaded; fall back to the category's first template.
+  // Ticket events use a dedicated landscape renderer and don't need invitation templates.
   let template = null;
-  if (templateChoice) {
+  if (!isBookingEvent && templateChoice) {
     const templateId = Number(templateChoice);
     if (!Number.isInteger(templateId) || templateId < 1) return fail(422, 'Choose a valid card template.');
     template = await CardTemplate.findOne({ where: { id: templateId, category } });
     if (!template && !uploaded) return fail(422, 'The selected template does not match this category.');
   }
-  if (!template) template = await CardTemplate.findOne({ where: { category }, order: [['id', 'ASC']] });
-  if (!template && !uploaded) return fail(422, 'No templates are available for this category yet.');
+  if (!isBookingEvent && !template) template = await CardTemplate.findOne({ where: { category }, order: [['id', 'ASC']] });
+  if (!isBookingEvent && !template && !uploaded) return fail(422, 'No templates are available for this category yet.');
 
   if (uploaded) {
     // Verify the file really is an image and strip metadata/rotation issues.
     try {
-      await sharp(req.file.path).metadata();
+      await sharp(bgFile.path).metadata();
     } catch (_) {
       return fail(422, 'That file is not a valid image.');
+    }
+  }
+  if (logoUpload) {
+    if (!isBookingEvent) return fail(422, 'Event logos are only available for ticket events.');
+    try {
+      await sharp(logoUpload.path).metadata();
+    } catch (_) {
+      return fail(422, 'The event logo is not a valid image.');
     }
   }
 
@@ -213,7 +253,12 @@ exports.createEvent = async (req, res) => {
     userId: req.session.userId,
     templateId: template ? template.id : null,
     category,
+    publicBookingToken: ['movie', 'sports-marathon', 'comedy-show', 'music-concert'].includes(category)
+      ? crypto.randomBytes(32).toString('hex')
+      : null,
     eventName,
+    description: isBookingEvent ? description || null : null,
+    bookingDetails: isBookingEvent ? { ...parsedBookingDetails.details, ticketDesign, ...(logoUpload ? { ticketLogo: `/uploads/${logoUpload.filename}` } : {}) } : null,
     familyDescription: null,
     familyDescriptionEn: familyDescriptionEn || null,
     familyDescriptionSw: familyDescriptionSw || null,
@@ -230,13 +275,13 @@ exports.createEvent = async (req, res) => {
     venue,
     venueAddress: venueAddress || null,
     mapsLink: mapsLink || null,
-    accentColor: accentColor.toLowerCase(),
-    dressCodeColor1: dressCodeEnabled ? dressCodeColor1 : null,
-    dressCodeColor2: dressCodeEnabled ? dressCodeColor2 : null,
-    cardLanguage,
-    roseCorners,
-    typographySettings: typography.settings,
-    customBackgroundUrl: uploaded,
+    accentColor: isBookingEvent ? ticketColor : accentColor.toLowerCase(),
+    dressCodeColor1: !isBookingEvent && dressCodeEnabled ? dressCodeColor1 : null,
+    dressCodeColor2: !isBookingEvent && dressCodeEnabled ? dressCodeColor2 : null,
+    cardLanguage: isBookingEvent ? 'en' : cardLanguage,
+    roseCorners: !isBookingEvent && roseCorners,
+    typographySettings: isBookingEvent ? null : typography.settings,
+    customBackgroundUrl: isBookingEvent ? null : uploaded,
     status: 'ACTIVE',
   });
 
@@ -245,14 +290,17 @@ exports.createEvent = async (req, res) => {
 
 exports.showEvent = async (req, res) => {
   const event = req.event;
-  startCardJob(event, false);
+  if (BOOKING_CATEGORIES.has(event.category)) startEventTicketJob(event.id);
+  else startCardJob(event, false);
   const [user, templates] = await Promise.all([
     User.findByPk(event.userId),
-    CardTemplate.findAll({
-      where: { category: event.category },
-      order: [['id', 'ASC']],
-      attributes: ['id', 'name', 'designKey', 'backgroundImageUrl'],
-    }),
+    BOOKING_CATEGORIES.has(event.category)
+      ? Promise.resolve([])
+      : CardTemplate.findAll({
+          where: { category: event.category },
+          order: [['id', 'ASC']],
+          attributes: ['id', 'name', 'designKey', 'backgroundImageUrl'],
+        }),
   ]);
   if (!user) {
     return res.status(404).render('error', { title: 'Not found', message: 'The event owner account could not be found.' });
@@ -264,6 +312,9 @@ exports.showEvent = async (req, res) => {
     event: {
       id: event.id,
       eventName: event.eventName,
+      description: event.description || '',
+      bookingDetails: event.bookingDetails || {},
+      bookingDetailsRows: formatBookingDetails(event.category, event.bookingDetails),
       familyDescriptionEn: event.familyDescriptionEn || (
         !event.familyDescriptionEn && !event.familyDescriptionSw && event.cardLanguage === 'en'
           ? event.familyDescription || ''
@@ -284,6 +335,7 @@ exports.showEvent = async (req, res) => {
       receptionDetails: event.receptionDetails || '',
       rsvpDetails: event.rsvpDetails || '',
       category: event.category,
+      bookingToken: event.publicBookingToken,
       meta: CATEGORY_META[event.category],
       when: formatDateTime(event.eventDate),
       eventDateInput: formatLocalEatInput(event.eventDate),
@@ -304,11 +356,13 @@ exports.showEvent = async (req, res) => {
       personalLogoUrl: event.personalLogoUrl,
       templateId: event.templateId,
       usesCustomBackground: Boolean(event.customBackgroundUrl),
+      usesImageTemplate: Boolean(WEDDING_IMAGE_BY_KEY[event.template?.designKey]),
       background: event.customBackgroundUrl || event.template?.backgroundImageUrl || null,
     },
     templates: templates.map((template, index) => ({
       id: template.id,
       name: template.name,
+      imageTemplate: Boolean(WEDDING_IMAGE_BY_KEY[template.designKey]),
       previewUrl: template.designKey
         ? `/template-preview/${template.designKey}?color=${encodeURIComponent(event.accentColor)}`
         : template.backgroundImageUrl,
@@ -395,6 +449,7 @@ exports.updateEvent = async (req, res) => {
   const body = req.body || {};
   const backgroundFile = req.files?.customBackground?.[0] || null;
   const logoFile = req.files?.personalLogo?.[0] || null;
+  const ticketLogoFile = req.files?.ticketLogo?.[0] || null;
   const eventName = sanitizeText(body.eventName);
   const familyDescriptionEn = sanitizeText(body.familyDescriptionEn);
   const familyDescriptionSw = sanitizeText(body.familyDescriptionSw);
@@ -454,6 +509,43 @@ exports.updateEvent = async (req, res) => {
   if (mapsLink.length > 500 || (mapsLink && !isHttpUrl(mapsLink))) {
     return fail(422, 'The map link must be a valid HTTP or HTTPS URL no longer than 500 characters.');
   }
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    if (backgroundFile || logoFile) return fail(422, 'Ticket events use a generated ticket design and do not accept invitation artwork.');
+    const description = sanitizeText(body.description);
+    if (description.length > 2000) return fail(422, 'Event description must be no longer than 2,000 characters.');
+    const parsedBookingDetails = parseBookingDetails(req.event.category, body);
+    if (parsedBookingDetails.error) return fail(422, parsedBookingDetails.error);
+    const ticketDesign = sanitizeText(body.ticketDesign) || req.event.bookingDetails?.ticketDesign || 'classic';
+    const ticketColor = sanitizeText(body.ticketColor).toLowerCase() || req.event.accentColor;
+    if (!TICKET_DESIGNS.includes(ticketDesign) || !HEX_RE.test(ticketColor)) {
+      return fail(422, 'Choose a valid ticket design and colour.');
+    }
+    if (ticketLogoFile) {
+      try {
+        await sharp(ticketLogoFile.path).metadata();
+      } catch (_) {
+        return fail(422, 'The event logo is not a valid image.');
+      }
+    }
+    const oldTicketLogo = req.event.bookingDetails?.ticketLogo || null;
+    const removeTicketLogo = body.removeTicketLogo === true || body.removeTicketLogo === 'true';
+    const ticketLogo = ticketLogoFile ? `/uploads/${ticketLogoFile.filename}` : removeTicketLogo ? null : oldTicketLogo;
+    await req.event.update({
+      eventName,
+      description: description || null,
+      bookingDetails: { ...parsedBookingDetails.details, ticketDesign, ...(ticketLogo ? { ticketLogo } : {}) },
+      accentColor: ticketColor,
+      eventDate,
+      venue,
+      venueAddress: venueAddress || null,
+      mapsLink: mapsLink || null,
+    });
+    if (oldTicketLogo && oldTicketLogo !== ticketLogo) {
+      await removeCustomBackground(oldTicketLogo).catch((error) => console.error('[events] old ticket logo cleanup failed:', error.message));
+    }
+    startEventTicketJob(req.event.id);
+    return res.json({ ok: true, message: 'Event details updated. Issued tickets are being refreshed.' });
+  }
   if (!['en', 'sw'].includes(cardLanguage)) {
     return fail(422, 'Choose English or Swahili for the invitation card.');
   }
@@ -502,6 +594,7 @@ exports.updateEvent = async (req, res) => {
   const personalLogoUrl = logoFile ? `/uploads/${logoFile.filename}` : removeLogo ? null : oldLogoUrl;
   const templateChanged = (template?.id || null) !== (req.event.templateId || null) ||
     customBackgroundUrl !== oldBackgroundUrl;
+  const selectedAccentColor = WEDDING_IMAGE_BY_KEY[template?.designKey] ? req.event.accentColor : accentColor;
   try {
     await req.event.update({
       eventName,
@@ -521,7 +614,7 @@ exports.updateEvent = async (req, res) => {
       venue,
       venueAddress: venueAddress || null,
       mapsLink: mapsLink || null,
-      accentColor,
+      accentColor: selectedAccentColor,
       cardLanguage,
       roseCorners,
       typeface,
@@ -564,11 +657,17 @@ exports.updateEvent = async (req, res) => {
 
 /** PATCH /api/events/:id/appearance — change the card colour and re-render every card. */
 exports.updateAppearance = async (req, res) => {
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events use a generated ticket design instead of invitation styling.' });
+  }
   if (await isEventBusy(req.event.id)) {
     return res.status(409).json({ ok: false, message: 'Wait for the current card or message job to finish before changing the appearance.' });
   }
   const accentColor = sanitizeText(req.body.accentColor).toLowerCase();
   if (!HEX_RE.test(accentColor)) return res.status(422).json({ ok: false, message: 'Pick a valid card colour.' });
+  if (WEDDING_IMAGE_BY_KEY[req.event.template?.designKey]) {
+    return res.status(422).json({ ok: false, message: 'This image template keeps its original colours.' });
+  }
   if (req.event.customBackgroundUrl) {
     return res.status(422).json({ ok: false, message: 'This event uses your own background image, so the colour setting does not apply.' });
   }
@@ -582,6 +681,12 @@ exports.updateAppearance = async (req, res) => {
 
 exports.getCanvasDesign = async (req, res) => {
   let event = req.event;
+  if (BOOKING_CATEGORIES.has(event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events do not have invitation card designs.' });
+  }
+  if (WEDDING_IMAGE_BY_KEY[event.template?.designKey]) {
+    return res.status(409).json({ ok: false, message: 'This template keeps its original artwork. Edit the event to change its details.' });
+  }
   const designKey = event.template?.designKey || (event.category === 'anniversary' ? 'anniversary-05-gilded-lilies' :
     event.category === 'baby-shower' ? 'baby-shower-05-sage-nursery' :
       event.category === 'birthday' ? 'birthday-05-burgundy-envelope' :
@@ -601,6 +706,12 @@ exports.getCanvasDesign = async (req, res) => {
 };
 
 exports.saveCanvasDesign = async (req, res) => {
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events do not have invitation card designs.' });
+  }
+  if (WEDDING_IMAGE_BY_KEY[req.event.template?.designKey]) {
+    return res.status(409).json({ ok: false, message: 'This template keeps its original artwork. Edit the event to change its details.' });
+  }
   if (await isEventBusy(req.event.id)) {
     return res.status(409).json({ ok: false, message: 'Wait for the current card or message job to finish before saving.' });
   }
@@ -622,6 +733,9 @@ exports.saveCanvasDesign = async (req, res) => {
 };
 
 exports.deleteCanvasDesign = async (req, res) => {
+  if (BOOKING_CATEGORIES.has(req.event.category)) {
+    return res.status(409).json({ ok: false, message: 'Ticket events do not have invitation card designs.' });
+  }
   if (await isEventBusy(req.event.id)) {
     return res.status(409).json({ ok: false, message: 'Wait for the current card or message job to finish before restoring the template.' });
   }
@@ -632,7 +746,13 @@ exports.deleteCanvasDesign = async (req, res) => {
 
 /** GET /template-preview/:key?color=#rrggbb — public SVG thumbnail of a design in a given colour. */
 exports.previewDesign = (req, res) => {
-  const design = BY_KEY[sanitizeText(req.params.key)];
+  const key = sanitizeText(req.params.key);
+  const imageDesign = WEDDING_IMAGE_BY_KEY[key];
+  if (imageDesign) {
+    res.set({ 'Cache-Control': 'public, max-age=300' });
+    return res.sendFile(path.join(__dirname, '..', 'public', 'templates', imageDesign.imageFile));
+  }
+  const design = BY_KEY[key];
   if (!design) return res.status(404).type('text/plain').send('Unknown design');
   const requestedColor = sanitizeText(req.query.color);
   const color = HEX_RE.test(requestedColor) ? requestedColor : CATEGORY_COLORS[design.category];

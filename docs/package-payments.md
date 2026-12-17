@@ -7,9 +7,9 @@ Every newly registered user receives 2 SMS credits and 2 WhatsApp credits. Packa
 | Package | Price | SMS credits | WhatsApp credits |
 |---|---:|---:|---:|
 | Standard | TSh 50,000 | 50 | 50 |
-| Tier 1 | TSh 90,000 | 100 | 100 |
-| Tier 2 | TSh 150,000 | 200 | 200 |
-| Tier 3 | TSh 200,000 | 300 | 300 |
+| Tier 1 | TSh 120,000 | 100 | 100 |
+| Tier 2 | TSh 300,000 | 200 | 200 |
+| Tier 3 | TSh 400,000 | 300 | 300 |
 
 ## SplashPay configuration
 

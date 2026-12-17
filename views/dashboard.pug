@@ -1,5 +1,6 @@
 extends layout
 include mixins/typography-controls.pug
+include mixins/ticket-design-controls.pug
 
 block content
   .frame
@@ -95,7 +96,7 @@ block content
           div
             span.section-kicker 01 / Create
             h2#occHead Choose the occasion
-          p.muted Choose an event type to explore its designs and colours.
+          p.muted Choose an occasion for invitations or create a ticketed public event.
         ul.index-list#categoryGrid
           each c in categories
             li
@@ -122,22 +123,27 @@ block content
           ul.event-list
             each e in events
               li
-                a.t(href=`/events/${e.id}`)= e.eventName
-                .m
-                  span.dot(style=`background:${e.meta.color}`)
-                  = e.meta.label
-                  |  · 
-                  = e.when
-                .m= e.venue
-                if e.venueAddress
-                  .small.text-muted= e.venueAddress
-                .bar: span(style=`width:${e.total ? Math.round((e.attended / e.total) * 100) : 0}%`)
-                .row2
-                  span.muted #{e.attended} of #{e.total} checked in
-                  span
-                    a(href=`/events/${e.id}`) Guests
-                    |  &middot; 
-                    a(href=`/scanner/${e.id}`) Scanner
+                a.event-list-main(href=`/events/${e.id}` aria-label=`Manage ${e.eventName}`)
+                  span.t= e.eventName
+                  .m
+                    span.dot(style=`background:${e.meta.color}`)
+                    = e.meta.label
+                    |  ·
+                    = e.when
+                  .m= e.venue
+                  if e.venueAddress
+                    .small.text-muted= e.venueAddress
+                  .bar: span(style=`width:${e.total ? Math.round((e.attended / e.total) * 100) : 0}%`)
+                  .row2
+                    if e.isTicketEvent
+                      span.muted #{e.total} tickets issued · #{e.attended} checked in
+                    else
+                      span.muted(title='Invited counts guests whose invitation was accepted for sending, not confirmed delivery.') #{e.invited} invited · #{e.attended} of #{e.total} checked in
+                    span.event-list-open Manage event
+                .event-list-actions
+                  a(href=`/events/${e.id}`) Manage
+                  a(href=`/scanner/${e.id}`) Scanner
+                  a(href=`/api/events/${e.id}/report`) PDF report
 
   .modal.fade#packagePurchaseModal(tabindex='-1' aria-labelledby='packagePurchaseTitle' aria-hidden='true')
     .modal-dialog.modal-dialog-centered
@@ -167,14 +173,14 @@ block content
         form#eventForm(novalidate enctype='multipart/form-data')
           .modal-header
             div
-              span.event-modal-kicker Create your invitation
+              span.event-modal-kicker Create your event
               h2.modal-title#eventModalTitle New #[span#modalCategoryLabel event] invitation
               p.event-modal-subtitle Choose the details, then select a design for your guests.
             button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
           .modal-body.p-4
             .alert.alert-danger.d-none#eventFormError(role='alert')
             input#category(type='hidden' name='category')
-            .event-create-steps(aria-label='Invitation setup steps')
+            .event-create-steps(aria-label='Event setup steps')
               .event-create-step.is-current
                 span.event-step-number 01
                 span
@@ -194,6 +200,53 @@ block content
                 .event-field
                   label.form-label(for='eventName') Event name
                   input#eventName.form-control(type='text' name='eventName' maxlength='160' placeholder="e.g. Juma & Neema's Wedding" required)
+                .event-booking-details.d-none#eventBookingDetails
+                  .event-field
+                    label.form-label(for='eventDescription') About this event #[span.text-muted (optional)]
+                    textarea#eventDescription.form-control(name='description' rows='3' maxlength='2000' placeholder='Share what attendees should know before booking.')
+                  .event-field.booking-detail-fields.d-none(data-booking-category='movie')
+                    label.form-label(for='movieTitle') Film title
+                    input#movieTitle.form-control(type='text' name='movieTitle' maxlength='160' required)
+                    .event-field-row.mt-3
+                      .event-field
+                        label.form-label(for='movieLanguage') Language
+                        input#movieLanguage.form-control(type='text' name='language' maxlength='80' placeholder='e.g. English')
+                      .event-field
+                        label.form-label(for='movieRating') Age rating
+                        input#movieRating.form-control(type='text' name='rating' maxlength='40' placeholder='e.g. PG-13')
+                    .event-field.mt-3
+                      label.form-label(for='movieRuntime') Runtime
+                      input#movieRuntime.form-control(type='text' name='runtime' maxlength='40' placeholder='e.g. 2h 10m')
+                  .event-field.booking-detail-fields.d-none(data-booking-category='sports-marathon')
+                    label.form-label(for='sportsDistance') Race distance / sport
+                    input#sportsDistance.form-control(type='text' name='distance' maxlength='100' placeholder='e.g. 10 km road race' required)
+                    .event-field-row.mt-3
+                      .event-field
+                        label.form-label(for='sportsRoute') Route
+                        input#sportsRoute.form-control(type='text' name='route' maxlength='255')
+                      .event-field
+                        label.form-label(for='sportsCutoffTime') Cut-off time
+                        input#sportsCutoffTime.form-control(type='text' name='cutoffTime' maxlength='80')
+                  .event-field.booking-detail-fields.d-none(data-booking-category='comedy-show')
+                    label.form-label(for='comedyPerformers') Performers
+                    input#comedyPerformers.form-control(type='text' name='performers' maxlength='255' placeholder='Names of comedians or hosts' required)
+                    .event-field-row.mt-3
+                      .event-field
+                        label.form-label(for='comedyAgeRestriction') Age restriction
+                        input#comedyAgeRestriction.form-control(type='text' name='ageRestriction' maxlength='80' placeholder='e.g. 18+')
+                      .event-field
+                        label.form-label(for='comedyDuration') Show duration
+                        input#comedyDuration.form-control(type='text' name='showDuration' maxlength='80')
+                  .event-field.booking-detail-fields.d-none(data-booking-category='music-concert')
+                    label.form-label(for='musicPerformers') Performers
+                    input#musicPerformers.form-control(type='text' name='performers' maxlength='255' placeholder='Artists or bands' required)
+                    .event-field-row.mt-3
+                      .event-field
+                        label.form-label(for='musicGenre') Music genre
+                        input#musicGenre.form-control(type='text' name='genre' maxlength='100')
+                      .event-field
+                        label.form-label(for='musicDoorsOpen') Doors open
+                        input#musicDoorsOpen.form-control(type='text' name='doorsOpen' maxlength='80')
                 .event-graduation-fields.d-none#eventGraduationFields
                   .event-wedding-heading
                     span.section-kicker Graduation details
@@ -228,7 +281,7 @@ block content
                   .event-field
                     label.form-label#receptionDetailsLabel(for='receptionDetails') Reception details (optional)
                     input#receptionDetails.form-control(type='text' name='receptionDetails' maxlength='255' placeholder='Reception follows at the same venue')
-                .event-non-wedding-fields#eventNonWeddingFields
+                .event-non-wedding-fields#eventNonWeddingFields.invitation-only-field
                   .event-field
                     label.form-label(for='familyDescriptionEn') Family invitation wording in English #[span.text-muted (optional)]
                     textarea#familyDescriptionEn.form-control(name='familyDescriptionEn' rows='2' maxlength='500' placeholder='The family of {{eventName}} warmly invites you to celebrate this special occasion.')
@@ -250,22 +303,22 @@ block content
                   .event-field.mt-3
                     label.form-label(for='venueAddress') Address / city #[span.text-muted (optional)]
                     input#venueAddress.form-control(type='text' name='venueAddress' maxlength='255' placeholder='e.g. 123 Greenway Street, Dar es Salaam')
-                .event-field
+                .event-field#rsvpField.invitation-only-field
                   label.form-label(for='rsvpDetails') RSVP contact / deadline #[span.text-muted (optional)]
                   input#rsvpDetails.form-control(type='text' name='rsvpDetails' maxlength='255' placeholder='RSVP by 10 December · +255 712 345 678')
                 .event-field
                   label.form-label(for='mapsLink') Google Maps link #[span.text-muted (optional)]
                   input#mapsLink.form-control(type='url' name='mapsLink' maxlength='500' placeholder='https://maps.google.com/...')
-                .event-field
+                .event-field#cardLanguageField.invitation-only-field
                   label.form-label(for='cardLanguage') Invitation language
                   select#cardLanguage.form-select(name='cardLanguage' required)
                     option(value='sw' selected) Kiswahili
                     option(value='en') English
-                .event-field
+                .event-field#roseCornersField.invitation-only-field
                   .form-check
                     input#roseCorners.form-check-input(type='checkbox' name='roseCorners' value='true')
                     label.form-check-label(for='roseCorners') Add rose flowers to diagonal card corners
-                .event-field
+                .event-field#dressCodeField.invitation-only-field
                   .form-check
                     input#dressCodeEnabled.form-check-input(type='checkbox' name='dressCodeEnabled' value='true')
                     label.form-check-label(for='dressCodeEnabled') Add two optional dress-code colours
@@ -274,7 +327,7 @@ block content
                     input#dressCodeColor1.form-control.form-control-color(type='color' name='dressCodeColor1' value='#F4A261')
                     label.form-label(for='dressCodeColor2') Dress-code colour 2
                     input#dressCodeColor2.form-control.form-control-color(type='color' name='dressCodeColor2' value='#375534')
-                .event-field
+                .event-field#customArtworkField.invitation-only-field
                   label.form-label(for='customBackground') Your own background #[span.text-muted (optional · JPG, PNG or WEBP, up to 8 MB)]
                   input#customBackground.form-control(type='file' name='customBackground' accept='image/jpeg,image/png,image/webp')
                   .custom-preview.d-none.mt-3#customPreviewWrap
@@ -298,8 +351,10 @@ block content
                 .template-grid#templateGrid
                   .text-muted.small Loading designs…
                 +typographyControls('create', typographySettings)
+              .event-ticket-design-panel.d-none
+                +ticketDesignControls('create', 'marquee', '#0f2a1d', true, 'music-concert')
           .modal-footer.px-4
             button.btn.btn-light(type='button' data-bs-dismiss='modal') Cancel
             button.btn.btn-primary#eventSubmit(type='submit')
               span.spinner-border.spinner-border-sm.me-2.d-none
-              | Create and add guests
+              span(data-event-submit-label) Create and add guests

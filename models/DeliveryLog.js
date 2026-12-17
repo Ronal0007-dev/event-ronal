@@ -5,9 +5,9 @@ const sequelize = require('../config/database');
 const DeliveryLog = sequelize.define(
   'DeliveryLog',
   {
-    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
-    guestId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
-    eventId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
+    guestId: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
+    eventId: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
     channel: { type: DataTypes.ENUM('SMS', 'WHATSAPP'), allowNull: false },
     provider: { type: DataTypes.STRING(30), allowNull: true },
     providerResponse: { type: DataTypes.TEXT, allowNull: true },

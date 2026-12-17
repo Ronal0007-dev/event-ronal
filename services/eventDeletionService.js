@@ -18,6 +18,7 @@ async function deleteEvent(event) {
   await Promise.all(guests.map((guest) => deleteCardFile(guest.generatedCardUrl)));
   await removeCustomBackground(event.customBackgroundUrl);
   await removeCustomBackground(event.personalLogoUrl);
+  await removeCustomBackground(event.bookingDetails?.ticketLogo);
   await MessageJob.destroy({ where: { eventId: event.id } });
   await event.destroy();
 }

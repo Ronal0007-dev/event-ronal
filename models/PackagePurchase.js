@@ -5,13 +5,13 @@ const sequelize = require('../config/database');
 const PackagePurchase = sequelize.define(
   'PackagePurchase',
   {
-    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
-    userId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
+    userId: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
     packageCode: { type: DataTypes.STRING(20), allowNull: false },
     packageName: { type: DataTypes.STRING(40), allowNull: false },
-    amount: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
-    smsCredits: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
-    whatsappCredits: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    amount: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
+    smsCredits: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
+    whatsappCredits: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
     currency: { type: DataTypes.STRING(3), allowNull: false, defaultValue: 'TZS' },
     status: {
       type: DataTypes.ENUM('PENDING', 'PROCESSING', 'SUCCESS', 'FAILED', 'CANCELLED', 'EXPIRED', 'GRANTED'),

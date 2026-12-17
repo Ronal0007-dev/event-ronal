@@ -19,7 +19,18 @@ function getSplashPayWebhookSecret() {
   return String(process.env.SPLASHPAY_WEBHOOK_SECRET || '').trim();
 }
 
-async function initiateMobileMoneyPayment({ config, amount, reference, idempotencyKey, phone, user, purchase }) {
+async function initiateMobileMoneyPayment({
+  config,
+  amount,
+  reference,
+  idempotencyKey,
+  phone,
+  user,
+  purchase,
+  customerName,
+  customerEmail,
+  metadata,
+}) {
   const response = await fetch(`${config.baseUrl}/payments/mobile-money`, {
     method: 'POST',
     headers: {
@@ -34,9 +45,9 @@ async function initiateMobileMoneyPayment({ config, amount, reference, idempoten
       currency: 'TZS',
       reference,
       phone,
-      customer_name: user.fullName,
-      customer_email: user.email,
-      metadata: { purchase_id: purchase.id, user_id: user.id, package_code: purchase.packageCode },
+      customer_name: customerName || user?.fullName,
+      customer_email: customerEmail || user?.email,
+      metadata: metadata || { purchase_id: purchase.id, user_id: user.id, package_code: purchase.packageCode },
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });

@@ -173,18 +173,28 @@ const SMS_PROVIDERS = {
   // Beem Africa - Basic auth (api_key:secret_key), JSON body
   beem: async ({ to, message }) => {
     const { BEEM_API_KEY, BEEM_SECRET_KEY, BEEM_SENDER_ID } = process.env;
+    const missingCredentials = [
+      !BEEM_API_KEY?.trim() && 'BEEM_API_KEY',
+      !BEEM_SECRET_KEY?.trim() && 'BEEM_SECRET_KEY',
+      !BEEM_SENDER_ID?.trim() && 'BEEM_SENDER_ID',
+    ].filter(Boolean);
+    if (missingCredentials.length) {
+      return { ok: false, response: { error: 'Missing Beem credentials or sender ID', detail: { missing: missingCredentials } } };
+    }
+    const normalizedPhone = normalizeTzPhone(to);
+    if (!normalizedPhone) return { ok: false, response: { error: 'Invalid Beem destination phone number' } };
     const r = await httpRequest('https://apisms.beem.africa/v1/send', {
       headers: { Authorization: basicAuth(BEEM_API_KEY, BEEM_SECRET_KEY) },
       body: {
-        source_addr: BEEM_SENDER_ID || 'INFO',
+        source_addr: BEEM_SENDER_ID,
         schedule_time: '',
         encoding: 0,
         message,
-        recipients: [{ recipient_id: 1, dest_addr: to }],
+        recipients: [{ recipient_id: 1, dest_addr: normalizedPhone }],
       },
     });
-    const accepted = r.ok && (r.data?.successful === true || r.data?.code === 100 || r.data?.valid > 0);
-    return { ok: Boolean(accepted), response: r.data };
+    const accepted = r.ok && r.data?.successful === true && Number(r.data?.code) === 100 && Number(r.data?.valid) === 1;
+    return { ok: accepted, response: { status: r.status, detail: r.data, ...(Number(r.data?.code) === 103 ? { retryable: true } : {}) } };
   },
 
   // Briq (karibu.briq.tz) - X-API-Key header, JSON body
@@ -287,7 +297,6 @@ function buildMessages(guest, event) {
   const link = cardPageUrl(guest.qrToken);
   const maps = event.mapsLink ? `\n${event.mapsLink}` : '';
   const admits = guest.cardType === 'Double' ? 2 : 1;
-
   if (lang === 'en') {
     return {
       sms: `Dear ${guest.guestName}, you are invited to ${event.eventName} on ${date}, ${time} hrs at ${event.venue}. Your ${guest.cardType} card (admits ${admits}): ${link}${maps}`,
@@ -362,4 +371,38 @@ async function sendText(channel, to, message, { idempotencyKey } = {}) {
   }
 }
 
-module.exports = { send, sendText, buildMessages, SMS_PROVIDERS, WHATSAPP_PROVIDERS, providerName };
+async function sendTicket(guest, event, booking, { idempotencyKey } = {}) {
+  const name = providerName('WHATSAPP');
+  const provider = WHATSAPP_PROVIDERS[name];
+  if (!provider) return { ok: false, provider: name, response: { error: `Unknown WHATSAPP provider "${name}"` } };
+  if (name === 'log') return { ok: false, provider: name, response: { error: 'WhatsApp log mode does not deliver tickets.', retryable: false } };
+  if (!guest.generatedCardUrl || !booking.whatsappNumber) {
+    return { ok: false, provider: name, response: { error: 'Ticket image or WhatsApp number is missing.' } };
+  }
+  const link = cardPageUrl(guest.qrToken);
+  const isTest = booking.source === 'FREE' && booking.providerReference === 'LOCAL_TEST_PAYMENT';
+  const caption = (process.env.MESSAGE_LANG || 'sw').toLowerCase() === 'en'
+    ? `Hello ${guest.guestName}, your ${isTest ? 'test ticket' : 'ticket'} for ${event.eventName} is ready. Download it here: ${link}`
+    : `Habari ${guest.guestName}, ${isTest ? 'tiketi yako ya majaribio' : 'tiketi yako'} ya ${event.eventName} iko tayari. Pakua hapa: ${link}`;
+  try {
+    let base;
+    try {
+      base = new URL(appUrl());
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      return { ok: false, provider: name, response: { error: 'Ticket delivery requires a publicly reachable HTTPS APP_URL.', retryable: false } };
+    }
+    if (base.protocol !== 'https:' || !base.hostname || base.hostname === 'localhost' || base.username || base.password) {
+      return { ok: false, provider: name, response: { error: 'Ticket delivery requires a publicly reachable HTTPS APP_URL.', retryable: false } };
+    }
+    const imageUrl = guest.generatedCardUrl.startsWith('s3://')
+      ? await resolveCardUrl(guest.generatedCardUrl)
+      : `${appUrl()}${guest.generatedCardUrl}`;
+    const result = await provider({ to: booking.whatsappNumber, imageUrl, caption, idempotencyKey });
+    return { ok: Boolean(result.ok), provider: name, response: result.response };
+  } catch (error) {
+    return { ok: false, provider: name, response: { error: error.name === 'TimeoutError' ? 'Request timed out' : error.message } };
+  }
+}
+
+module.exports = { send, sendText, sendTicket, buildMessages, SMS_PROVIDERS, WHATSAPP_PROVIDERS, providerName };

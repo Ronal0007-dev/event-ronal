@@ -3,18 +3,28 @@ extends layout
 block content
   .public-wrap
     .public-card.text-center
-      h1.h5.fw-bold.mb-1 You're invited, #{guestName}!
+      h1.h5.fw-bold.mb-1= isTicket ? `Your ticket, ${guestName}` : `You're invited, ${guestName}!`
       p.text-muted.small.mb-3= eventName
+      if isTicket
+        p.badge.text-bg-success= `${category} · ${tierName}`
+        if description
+          p.text-muted= description
+        if details.length
+          dl.public-booking-details
+            each detail in details
+              div
+                dt= detail.label
+                dd= detail.value
       if cardUrl
-        img.img-fluid.rounded.shadow.mb-3(src=cardUrl alt='Your invitation card')
+        img.img-fluid.rounded.shadow.mb-3(src=cardUrl alt=isTicket ? 'Your entry ticket' : 'Your invitation card')
         .d-grid.gap-2
-          a.btn.btn-primary.btn-lg(href=cardUrl download=`invitation-${guestName.replace(/[^a-z0-9]+/gi, '-')}.jpg`)
+          a.btn.btn-primary.btn-lg(href=cardUrl download=`${isTicket ? 'ticket' : 'invitation'}-${guestName.replace(/[^a-z0-9]+/gi, '-')}.jpg`)
             i.bi.bi-download.me-2
-            |  Download card
+            |  #{isTicket ? 'Download ticket' : 'Download card'}
           if mapsLink
             a.btn.btn-outline-secondary(href=mapsLink target='_blank' rel='noopener noreferrer')
               i.bi.bi-geo-alt.me-2
               |  Get directions
       else
-        p.text-muted Your card is being prepared. Please check again shortly.
+        p.text-muted= isTicket ? 'Your ticket is being prepared. Please check again shortly.' : 'Your card is being prepared. Please check again shortly.'
       p.small.text-muted.mt-3.mb-0 #{when} · #{venue}

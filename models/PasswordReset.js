@@ -5,8 +5,8 @@ const sequelize = require('../config/database');
 const PasswordReset = sequelize.define(
   'PasswordReset',
   {
-    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
-    userId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
+    userId: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },
     tokenHash: { type: DataTypes.STRING(64), allowNull: false, unique: true },
     expiresAt: { type: DataTypes.DATE, allowNull: false },
   },

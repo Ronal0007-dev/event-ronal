@@ -43,6 +43,8 @@ test('admin directory shows purchased and granted package types for each account
     assert.match(html, /Standard<\/span> · Purchased ·<span data-package-count> 2<\/span>/);
     assert.match(html, /Tier 1<\/span> · Granted ·<span data-package-count> 1<\/span>/);
     assert.match(html, /No completed purchases or grants/);
+    assert.match(html, /<form method="post" action="\/admin\/logout"><button[^>]*aria-label="Sign out"[^>]*><i class="bi bi-box-arrow-right" aria-hidden="true"><\/i><\/button><\/form>/);
+    assert.match(html, /<a class="btn btn-primary admin-view-website" href="\/">View website<\/a>/);
   } finally {
     User.count = originals.userCount;
     Event.count = originals.eventCount;

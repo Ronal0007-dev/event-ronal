@@ -4,7 +4,11 @@
 
 SMS delivery uses NextSMS when `SMS_PROVIDER=nextsms`. Configure the API token from **Customer Profile → Customization → API Keys** as `NEXTSMS_API_TOKEN`, along with the approved `NEXTSMS_SENDER_ID`. The adapter sends the token as a Bearer credential in the `Authorization` header and uses the documented JSON endpoint `/api/sms/v2/text/single`; it does not use dashboard username/password authentication. See the [NextSMS API documentation](https://nextsms.co.tz/api-docs). Store the token only in the server environment.
 
+For Beem, set `SMS_PROVIDER=beem`, `BEEM_API_KEY`, `BEEM_SECRET_KEY`, and an active approved `BEEM_SENDER_ID`, then restart the app. Beem has disabled the former `INFO` default. An accepted request is submitted for processing, not proof of handset delivery; check the Beem dashboard for balance, API errors, and delivery reports. See [Beem's SMS authentication guide](https://docs.beem.africa/guides/sms/authentication).
+
 WhatsApp uses Reawap when `WHATSAPP_PROVIDER=reawap` (the default). Link a WhatsApp number in Reawap, create an API key for that number, then configure `REAWAP_API_KEY` on the application server. Invitation messages send the generated card as an image with its caption; thank-you messages use text. The adapter uses `POST https://reawap.com/api/v1/messages`, Bearer authentication, and a stable queue-job `Idempotency-Key` to prevent duplicate sends on retries. Card image URLs must be publicly reachable over HTTPS by Reawap.
+
+Automatic attendance replies have been removed. Existing guest RSVP database fields are retained; gate check-in is unchanged. Disable any Reawap webhook configured for `/webhooks/reawap` in the Reawap dashboard.
 
 Meta WhatsApp Cloud API remains available when `WHATSAPP_PROVIDER=cloudapi`; configure `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_CLOUD_PHONE_ID`, and optionally `WHATSAPP_CLOUD_API_VERSION`. Its free-form messages require the recipient to have messaged the business within 24 hours. Use `log` explicitly for development dry-runs.
 
@@ -17,6 +21,12 @@ Message jobs are persisted in the application's MySQL database; no Redis service
 This is an at-least-once queue: a process crash after a provider accepts a message but before MySQL records success can cause a retry. For that rare failure window, a recipient may receive a duplicate. Tune concurrency, retries, and polling with `MESSAGE_WORKER_CONCURRENCY`, `MESSAGE_MAX_ATTEMPTS`, and `MESSAGE_QUEUE_POLL_MS`.
 
 The `message_jobs` table is created automatically by the normal Sequelize startup sync and by `npm run migrate`.
+
+## Event reports
+
+Organizers and administrators can download a printable PDF report for each accessible event from their dashboards. It includes event details, guest and check-in totals, and each guest's current SMS and WhatsApp invitation status and check-in details.
+
+The invited count is the number of current guests whose invitation was accepted for sending by at least one provider, counted once even if both channels or multiple attempts succeeded. It includes earlier successful queue jobs when a later attempt is pending or failed. Provider acceptance does not guarantee delivery; the `log` provider simulates acceptance. Reports display unsupported font characters as bracketed Unicode code points and show times in East Africa Time.
 
 ## Contabo Object Storage
 

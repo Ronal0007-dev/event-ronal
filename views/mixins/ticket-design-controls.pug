@@ -1,0 +1,29 @@
+mixin ticketDesignControls(prefix, selected, color, inactive, category, logoUrl)
+  - const designs = [{key: 'marquee', label: 'Vibrant', description: 'Bold colour waves, like a festival poster'}, {key: 'spotlight', label: 'Bold', description: 'Dark stage with high-energy stripes'}, {key: 'classic', label: 'Modern', description: 'Clean minimalist palette with soft shapes'}, {key: 'retro', label: 'Retro', description: 'Vintage cream paper with halftone dots'}, {key: 'luxury', label: 'Luxury', description: 'Dark premium look with gold lines'}, {key: 'corporate', label: 'Corporate', description: 'Professional grid with a solid brand bar'}]
+  .mb-3
+    label.form-label(for=`${prefix}TicketLogo`) Event logo (optional)
+    input.form-control(id=`${prefix}TicketLogo` type='file' name='ticketLogo' accept='image/jpeg,image/png,image/webp' disabled=inactive)
+    .form-text Appears as a soft blurred watermark across the ticket. JPG, PNG or WebP up to 8MB.
+    if logoUrl
+      .form-check.mt-2
+        input.form-check-input(id=`${prefix}RemoveTicketLogo` type='checkbox' name='removeTicketLogo' value='true')
+        label.form-check-label(for=`${prefix}RemoveTicketLogo`) Remove current logo
+      img.mt-2(src=logoUrl alt='Current event logo' style='max-height:56px;border-radius:8px')
+  .ticket-design-picker(data-ticket-design-picker data-category=category)
+    .ticket-design-heading
+      div
+        span.section-kicker Ticket design
+        h3 Choose the ticket guests will receive
+        p.muted Every design uses the same ticket layout; the illustrations adapt to the event type. Previews use sample details and an invalid QR code.
+      label.ticket-color-control(for=`${prefix}TicketColor`)
+        span Ticket colour
+        input.form-control.form-control-color(id=`${prefix}TicketColor` type='color' name='ticketColor' value=color data-ticket-color disabled=inactive)
+    .ticket-design-options
+      each design in designs
+        label.ticket-design-option
+          input(type='radio' name='ticketDesign' value=design.key checked=design.key === selected required disabled=inactive)
+          span.ticket-design-card
+            img(src=`/ticket-preview/${design.key}?color=${encodeURIComponent(color)}${category ? `&category=${encodeURIComponent(category)}` : ''}` data-ticket-preview=design.key alt=`${design.label} sample ticket` loading='lazy')
+            span.ticket-design-copy
+              strong= design.label
+              small= design.description

@@ -8,7 +8,9 @@
  */
 require('dotenv').config();
 const { DESIGNS } = require('../services/templateDesigns');
+const { WEDDING_IMAGE_TEMPLATES } = require('../services/weddingImageTemplates');
 const { sequelize, CardTemplate, Event } = require('../models');
+const ALL_DESIGNS = [...DESIGNS, ...WEDDING_IMAGE_TEMPLATES];
 
 const BIRTHDAY_REPLACEMENTS = {
   'birthday-01-confetti-social': 'birthday-05-burgundy-envelope',
@@ -28,7 +30,7 @@ async function seedTemplates({ silent = false } = {}) {
   let updated = 0;
 
   await sequelize.transaction(async (transaction) => {
-    for (const d of DESIGNS) {
+    for (const d of ALL_DESIGNS) {
       const weddingLayout = d.weddingLayout;
       const qrPositionX = weddingLayout === 'editorial' ? 740 : weddingLayout === 'sage' ? 390 : 410;
       const qrPositionY = weddingLayout ? 1140 : 1040;
@@ -37,7 +39,7 @@ async function seedTemplates({ silent = false } = {}) {
         const values = {
           name: d.name,
           category: d.category,
-          backgroundImageUrl: `/template-preview/${d.key}`,
+          backgroundImageUrl: d.imageFile ? `/templates/${d.imageFile}` : `/template-preview/${d.key}`,
           qrPositionX,
           qrPositionY,
         };
@@ -50,7 +52,7 @@ async function seedTemplates({ silent = false } = {}) {
           name: d.name,
           category: d.category,
           designKey: d.key,
-          backgroundImageUrl: `/template-preview/${d.key}`,
+          backgroundImageUrl: d.imageFile ? `/templates/${d.imageFile}` : `/template-preview/${d.key}`,
           textColor: '#2b2b2b',
           qrPositionX,
           qrPositionY,
@@ -61,12 +63,12 @@ async function seedTemplates({ silent = false } = {}) {
       }
     }
 
-    const canonicalTemplates = await Promise.all(DESIGNS.map((design) =>
+    const canonicalTemplates = await Promise.all(ALL_DESIGNS.map((design) =>
       CardTemplate.findOne({ where: { category: design.category, designKey: design.key }, transaction })
     ));
     const canonicalByKey = new Map(canonicalTemplates.filter(Boolean).map((template) => [template.designKey, template]));
     const fallbackByCategory = new Map();
-    for (const design of DESIGNS) {
+    for (const design of ALL_DESIGNS) {
       if (!fallbackByCategory.has(design.category)) {
         const fallback = canonicalByKey.get(design.key);
         if (fallback) fallbackByCategory.set(design.category, fallback);

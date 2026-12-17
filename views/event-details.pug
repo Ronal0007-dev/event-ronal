@@ -1,8 +1,9 @@
 extends layout
 include mixins/typography-controls.pug
+include mixins/ticket-design-controls.pug
 
 block content
-  #eventPage.frame(data-event-id=event.id data-admin-mode=adminMode data-sms-provider=smsProvider data-wa-provider=waProvider data-accent=event.accentColor)
+  #eventPage.frame(data-event-id=event.id data-admin-mode=adminMode data-booking-event=event.bookingToken ? 'true' : 'false' data-sms-provider=smsProvider data-wa-provider=waProvider data-accent=event.accentColor)
     header.event-head(style=`--accent:${event.accentColor}`)
       .lead-col
         if adminMode
@@ -24,24 +25,45 @@ block content
               a(href=event.mapsLink target='_blank' rel='noopener noreferrer') Map
       .act-col
         button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#editEventModal') Edit event
-        button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#canvasEditorModal') Design card
+        if event.bookingToken
+          span.small.text-muted Tickets use the event details and a unique entry QR.
+        else if !event.usesImageTemplate
+          button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#canvasEditorModal') Design card
+        else
+          span.small.text-muted This image template keeps its artwork; edit event details to personalize it.
         if adminMode
           a.btn.btn-outline-danger(href=`/admin/events/${event.id}/delete`) Delete event
         else
           button.btn.btn-outline-danger#btnDeleteEvent(type='button') Delete event
         a.btn.btn-primary(href=`/scanner/${event.id}`) Open gate scanner
         a.btn.btn-outline-primary(href=`/api/events/${event.id}/guests/export`) Export CSV
+        a.btn.btn-outline-primary(href=`/api/events/${event.id}/report`) Download PDF report
     if adminMode
-      .alert.alert-warning.mt-3.mb-0(role='status') Administrator access is enabled for this event. Sending invitations or thank-you messages uses the event owner’s credits.
+      .alert.alert-warning.mt-3.mb-0(role='status')
+        if event.bookingToken
+          | Administrator access is enabled. Complimentary tickets issued here are attributed to your administrator account.
+        else
+          | Administrator access is enabled for this event. Sending invitations or thank-you messages uses the event owner’s credits.
 
-    .tally#statsRow(aria-label='Event statistics')
+    if event.bookingToken
+      .booking-event-summary
+        if event.description
+          p= event.description
+        if event.bookingDetailsRows.length
+          dl.public-booking-details
+            each detail in event.bookingDetailsRows
+              div
+                dt= detail.label
+                dd= detail.value
+
+    .tally#statsRow(class=event.bookingToken ? 'd-none' : '' aria-label='Event statistics')
       each item in [{k:'total',l:'Guests',i:'bi-people'},{k:'withCards',l:'Cards ready',i:'bi-ticket-perforated'},{k:'smsSent',l:'SMS sent',i:'bi-chat-left-text'},{k:'waSent',l:'WhatsApp sent',i:'bi-whatsapp'},{k:'attended',l:'Checked in',i:'bi-check2-circle'}]
         .stat-card(class=`stat-${item.k}`)
           span.stat-icon(aria-hidden='true'): i.bi(class=item.i)
           .stat-value(data-stat=item.k) –
           .stat-label= item.l
 
-    unless event.usesCustomBackground
+    unless event.bookingToken || event.usesCustomBackground || event.usesImageTemplate
       .colour-bar#colourBar
         span.eyebrow Card colour
         .swatches
@@ -51,7 +73,7 @@ block content
             input#eventColor(type='color' value=event.accentColor aria-label='Custom colour')
         button.btn.btn-sm.btn-outline-primary#btnApplyColor(type='button' disabled) Apply and re-create cards
 
-    .toolbar
+    .toolbar(class=event.bookingToken ? 'd-none' : '')
       button.btn.btn-primary(type='button' data-bs-toggle='modal' data-bs-target='#guestModal') Add guest
       button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#bulkModal') Bulk upload
       button.btn.btn-outline-primary#btnGenerate(type='button') Generate cards
@@ -61,9 +83,97 @@ block content
         | Thank checked-in guests 
         span#thankYouAttendeeCount.badge.text-bg-light.ms-1 0
       .grow
-        input#guestSearch.form-control(type='search' placeholder='Search guests…' aria-label='Search guests')
+        input#guestSearch.form-control(type='search' placeholder='Search by name or phone…' aria-label='Search guests by name or phone; searches from the beginning')
 
-    .guest-panel
+    if event.bookingToken
+      section.ticket-management(aria-labelledby='ticketManagementHeading')
+        .ticket-management-heading
+          div
+            span.section-kicker= event.category === 'sports-marathon' ? 'Race registration' : 'Ticket sales'
+            h2#ticketManagementHeading= event.category === 'sports-marathon' ? 'Manage race distances' : 'Manage ticket tiers'
+            p.muted= event.category === 'sports-marathon' ? 'Register each race distance runners can enter (5 km, 10 km, 21 km, 42 km or your own) with its own fee and number of places. Runners choose their distance when they register.' : 'Public tickets require payment. Event creators and administrators can issue capacity-limited complimentary tickets.'
+          a.btn.btn-outline-primary#publicBookingLink(href=`/book/${event.bookingToken}` target='_blank' rel='noopener noreferrer') Open public booking page
+        .alert.alert-danger.d-none#ticketTierError(role='alert')
+        .sales-dashboard#salesDashboard
+          .sales-dashboard-head
+            h3 Sales &amp; attendees
+            button.btn.btn-sm.btn-outline-primary#salesRefresh(type='button') Refresh
+          .alert.alert-danger.d-none#salesError(role='alert')
+          #salesSummary.sales-summary
+            p.muted Loading sales…
+          #salesInsight.sales-insight
+          #salesTiers.sales-tier-table
+          .sales-attendees
+            .sales-attendees-filters
+              input.form-control#salesSearch(type='search' placeholder='Search attendee name or phone…' aria-label='Search attendees')
+              select.form-select#salesTierFilter(aria-label='Filter by ticket type')
+                option(value='') All ticket types
+            #salesAttendees
+            .sales-pager
+              button.btn.btn-sm.btn-outline-secondary#salesPrev(type='button') Previous
+              span#salesPageInfo.muted
+              button.btn.btn-sm.btn-outline-secondary#salesNext(type='button') Next
+        #bookingReviewList
+        #ticketTierList.ticket-tier-management-list
+          p.muted Loading ticket tiers…
+        form#ticketTierForm.ticket-tier-create-form
+          h3= event.category === 'sports-marathon' ? 'Add a race distance' : 'Add a ticket price'
+          p.muted= event.category === 'sports-marathon' ? 'Add each distance separately, with its own fee and number of places.' : 'Choose Standard, VIP, or a custom ticket type. Add each price separately.'
+          .ticket-tier-create-fields
+            div
+              label.form-label(for='newTierType')= event.category === 'sports-marathon' ? 'Race distance' : 'Ticket type'
+              select#newTierType.form-select(required)
+                if event.category === 'sports-marathon'
+                  option(value='5 km') 5 km
+                  option(value='10 km') 10 km
+                  option(value='21 km') 21 km (Half marathon)
+                  option(value='42 km') 42 km (Full marathon)
+                  option(value='custom') Other distance
+                else
+                  option(value='Standard') Standard
+                  option(value='VIP') VIP
+                  option(value='custom') Custom ticket type
+            div.d-none#customTierNameField
+              label.form-label(for='newTierName')= event.category === 'sports-marathon' ? 'Distance name' : 'Custom ticket type'
+              input#newTierName.form-control(type='text' name='name' minlength='2' maxlength='80' placeholder=event.category === 'sports-marathon' ? 'e.g. 3 km fun run or 15 km' : 'e.g. VIP I or VIP II' required disabled)
+            div
+              label.form-label(for='newTierPrice')= event.category === 'sports-marathon' ? 'Registration fee (TSh)' : 'Public price (TSh)'
+              input#newTierPrice.form-control(type='number' name='price' min='1' step='1' required)
+            div
+              label.form-label(for='newTierCapacity') Capacity
+              input#newTierCapacity.form-control(type='number' name='capacity' min='1' max='10000000' step='1' required)
+            button.btn.btn-primary(type='submit')
+              span.spinner-border.spinner-border-sm.me-2.d-none(aria-hidden='true')
+              | Add ticket price
+        .complimentary-ticket-panel
+          h3 Issue a complimentary ticket
+          p.muted This creates a confirmed ticket without a payment request and records the issuing account.
+          .alert.alert-danger.d-none#compTicketError(role='alert')
+          .alert.alert-success.d-none#compTicketNotice(role='status')
+          form#complimentaryTicketForm.complimentary-ticket-form(novalidate)
+            input#compTicketIdempotencyKey(type='hidden' name='idempotencyKey')
+            label
+              span.form-label Ticket tier
+              select#compTicketTier.form-select(name='tierId' required)
+                option(value='') Choose a tier
+            label
+              span.form-label Attendee name
+              input.form-control(type='text' name='name' minlength='2' maxlength='255' required)
+            label
+              span.form-label Phone
+              input.form-control(type='tel' name='phone' placeholder='0712 345 678' required)
+            label
+              span.form-label Email #[span.muted (optional)]
+              input.form-control(type='email' name='email' maxlength='254')
+            button.btn.btn-outline-primary(type='submit')
+              span.spinner-border.spinner-border-sm.me-2.d-none(aria-hidden='true')
+              | Issue ticket
+        .issued-ticket-panel
+          h3 Recently issued tickets
+          #issuedTicketList
+            p.muted Loading tickets…
+
+    .guest-panel(class=event.bookingToken ? 'd-none' : '')
       .alert.alert-danger.d-none#cardGenerationError(role='alert')
       .guest-panel-head
         div
@@ -88,22 +198,88 @@ block content
         small#guestRange
         .btn-group.btn-group-sm#pager
 
-    include mixins/canvas-editor.pug
+    unless event.bookingToken
+      include mixins/canvas-editor.pug
     .modal.fade#editEventModal(tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered.modal-xl.modal-dialog-scrollable
         .modal-content
           form#editEventForm(novalidate)
             .modal-header
               div
-                h2.modal-title.h5 Invitation design studio
-                p.small.text-muted.mb-0 Personalize the card and preview your changes as you make them.
+                h2.modal-title.h5= event.bookingToken ? 'Edit event details' : 'Invitation design studio'
+                p.small.text-muted.mb-0= event.bookingToken ? 'Update the event details printed on attendee tickets.' : 'Personalize the card and preview your changes as you make them.'
               button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
-            .modal-body.studio-layout
+            .modal-body.studio-layout(class=event.bookingToken ? 'booking-event-edit' : '')
               .alert.alert-danger.d-none#editEventError(role='alert')
-              p.small.text-muted Updating event details will regenerate guest cards. Previously sent cards cannot be changed on guests' phones.
-              .mb-3
+              p.small.text-muted(class=event.bookingToken ? 'd-none' : '') Updating event details will regenerate guest cards. Previously sent cards cannot be changed on guests' phones.
+              .mb-3#editEventNameField
                 label.form-label(for='editEventName') Event name
                 input#editEventName.form-control(type='text' name='eventName' maxlength='160' minlength='3' value=event.eventName required)
+              if event.bookingToken
+                .booking-event-fields#bookingEventEditFields
+                  .mb-3
+                    label.form-label(for='editEventDescription') About this event
+                    textarea#editEventDescription.form-control(name='description' rows='4' maxlength='2000')= event.description
+                  if event.category === 'movie'
+                    .mb-3
+                      label.form-label(for='editMovieTitle') Film title
+                      input#editMovieTitle.form-control(type='text' name='movieTitle' maxlength='160' value=event.bookingDetails.movieTitle required)
+                    .row.g-2
+                      .col-sm-6.mb-3
+                        label.form-label(for='editMovieLanguage') Language
+                        input#editMovieLanguage.form-control(type='text' name='language' maxlength='80' value=event.bookingDetails.language)
+                      .col-sm-6.mb-3
+                        label.form-label(for='editMovieRating') Age rating
+                        input#editMovieRating.form-control(type='text' name='rating' maxlength='40' value=event.bookingDetails.rating)
+                    .mb-3
+                      label.form-label(for='editMovieRuntime') Runtime
+                      input#editMovieRuntime.form-control(type='text' name='runtime' maxlength='40' value=event.bookingDetails.runtime)
+                  if event.category === 'sports-marathon'
+                    .mb-3
+                      label.form-label(for='editSportsDistance') Race distance / sport
+                      input#editSportsDistance.form-control(type='text' name='distance' maxlength='100' value=event.bookingDetails.distance required)
+                    .row.g-2
+                      .col-sm-8.mb-3
+                        label.form-label(for='editSportsRoute') Route
+                        input#editSportsRoute.form-control(type='text' name='route' maxlength='255' value=event.bookingDetails.route)
+                      .col-sm-4.mb-3
+                        label.form-label(for='editSportsCutoffTime') Cut-off time
+                        input#editSportsCutoffTime.form-control(type='text' name='cutoffTime' maxlength='80' value=event.bookingDetails.cutoffTime)
+                  if event.category === 'comedy-show'
+                    .mb-3
+                      label.form-label(for='editComedyPerformers') Performers
+                      input#editComedyPerformers.form-control(type='text' name='performers' maxlength='255' value=event.bookingDetails.performers required)
+                    .row.g-2
+                      .col-sm-6.mb-3
+                        label.form-label(for='editComedyAgeRestriction') Age restriction
+                        input#editComedyAgeRestriction.form-control(type='text' name='ageRestriction' maxlength='80' value=event.bookingDetails.ageRestriction)
+                      .col-sm-6.mb-3
+                        label.form-label(for='editComedyDuration') Show duration
+                        input#editComedyDuration.form-control(type='text' name='showDuration' maxlength='80' value=event.bookingDetails.showDuration)
+                  if event.category === 'music-concert'
+                    .mb-3
+                      label.form-label(for='editMusicPerformers') Performers
+                      input#editMusicPerformers.form-control(type='text' name='performers' maxlength='255' value=event.bookingDetails.performers required)
+                    .row.g-2
+                      .col-sm-6.mb-3
+                        label.form-label(for='editMusicGenre') Music genre
+                        input#editMusicGenre.form-control(type='text' name='genre' maxlength='100' value=event.bookingDetails.genre)
+                      .col-sm-6.mb-3
+                        label.form-label(for='editMusicDoorsOpen') Doors open
+                        input#editMusicDoorsOpen.form-control(type='text' name='doorsOpen' maxlength='80' value=event.bookingDetails.doorsOpen)
+                  .mb-3
+                    label.form-label(for='editBookingEventDate') Date &amp; time
+                    input#editBookingEventDate.form-control(type='datetime-local' name='eventDate' value=event.eventDateInput required)
+                  .mb-3
+                    label.form-label(for='editBookingEventVenue') Venue
+                    input#editBookingEventVenue.form-control(type='text' name='venue' maxlength='255' minlength='2' value=event.venue required)
+                  .mb-3
+                    label.form-label(for='editBookingEventVenueAddress') Address / city
+                    input#editBookingEventVenueAddress.form-control(type='text' name='venueAddress' maxlength='255' value=event.venueAddress)
+                  .mb-3
+                    label.form-label(for='editBookingEventMapsLink') Google Maps link
+                    input#editBookingEventMapsLink.form-control(type='url' name='mapsLink' maxlength='500' value=event.mapsLink)
+                  +ticketDesignControls('edit', event.bookingDetails.ticketDesign || 'classic', event.accentColor, false, event.category, event.bookingDetails.ticketLogo)
               if event.category === 'graduation'
                 .studio-couple-fields
                   span.section-kicker Graduation details
@@ -177,6 +353,8 @@ block content
                       button.studio-palette(type='button' data-color='#7B273D' aria-label='Burgundy palette' title='Burgundy' style='--palette:#7B273D')
                       button.studio-palette(type='button' data-color='#A78B63' aria-label='Ivory palette' title='Ivory' style='--palette:#A78B63')
                       button.studio-palette(type='button' data-color='#375534' aria-label='Forest palette' title='Forest' style='--palette:#375534')
+                    if event.usesImageTemplate
+                      small.form-text The image template uses fixed colours.
                   .col-sm-6
                     label.form-label(for='editTypeface') Typography
                     select#editTypeface.form-select(name='typeface')
@@ -224,7 +402,7 @@ block content
                         small Current background
                   each template in templates
                     .template-option
-                      input(type='radio' name='templateId' id=`edit-template-${template.id}` value=template.id checked=event.usesCustomBackground ? false : template.selected required)
+                      input(type='radio' name='templateId' id=`edit-template-${template.id}` value=template.id checked=event.usesCustomBackground ? false : template.selected required data-image-template=template.imageTemplate)
                       label(for=`edit-template-${template.id}`)
                         img(src=template.previewUrl alt=`${template.name} card template` loading='lazy')
                         span= template.name
@@ -245,7 +423,7 @@ block content
                     label.form-check-label(for='removePersonalLogo') Remove current logo
               .studio-preview
                 .studio-preview-heading
-                  span.section-kicker Live preview
+                  span.section-kicker= event.usesImageTemplate ? 'Original template artwork' : 'Live preview'
                   span.small.text-muted Guest card
                 .studio-card#studioCard(data-category=event.category style=`--studio-accent:${event.accentColor}`)
                   img#studioPreviewImage(src=event.background alt='Selected invitation design')
@@ -270,7 +448,10 @@ block content
                     p#studioPreviewRsvp(class=event.rsvpDetails ? '' : 'd-none')= event.rsvpDetails
                     span.studio-preview-qr(aria-label='QR preview placeholder')
                     small Entry card · QR check-in
-                p.small.text-muted.mt-3.mb-0 The saved design is applied to newly generated guest cards.
+                if event.usesImageTemplate
+                  p.small.text-muted.mt-3.mb-0 Sample names and event details are replaced with your event information on generated guest cards.
+                else
+                  p.small.text-muted.mt-3.mb-0 The saved design is applied to newly generated guest cards.
             .modal-footer
               button.btn.btn-light(type='button' data-bs-dismiss='modal') Cancel
               button.btn.btn-primary(type='submit')
@@ -278,7 +459,7 @@ block content
                 | Save changes
 
     //- ---------- Add guest modal ----------
-    .modal.fade#guestModal(tabindex='-1' aria-hidden='true')
+    .modal.fade#guestModal(class=event.bookingToken ? 'd-none' : '' tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered
         .modal-content
           form#guestForm(novalidate)
@@ -316,7 +497,7 @@ block content
                 | Add guest
 
     //- ---------- Bulk upload modal ----------
-    .modal.fade#bulkModal(tabindex='-1' aria-hidden='true')
+    .modal.fade#bulkModal(class=event.bookingToken ? 'd-none' : '' tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered
         .modal-content
           form#bulkForm(novalidate)
@@ -339,7 +520,7 @@ block content
                 | Upload
 
     //- ---------- Send invitations modal ----------
-    .modal.fade#sendModal(tabindex='-1' aria-hidden='true')
+    .modal.fade#sendModal(class=event.bookingToken ? 'd-none' : '' tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered
         .modal-content
           form#sendForm(novalidate)
@@ -387,7 +568,7 @@ block content
                 | Send now
 
     //- ---------- Thank-you message modal ----------
-    .modal.fade#thankYouModal(tabindex='-1' aria-hidden='true')
+    .modal.fade#thankYouModal(class=event.bookingToken ? 'd-none' : '' tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered
         .modal-content
           form#thankYouForm(novalidate)
@@ -430,7 +611,7 @@ block content
                 | Send thank-you
 
     //- ---------- Card preview modal ----------
-    .modal.fade#cardModal(tabindex='-1' aria-hidden='true')
+    .modal.fade#cardModal(class=event.bookingToken ? 'd-none' : '' tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered
         .modal-content
           .modal-header

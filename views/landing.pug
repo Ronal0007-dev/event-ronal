@@ -6,10 +6,10 @@ block content
     .frame
       .hero-grid
         .hero-copy(data-reveal)
-          span.eyebrow.ember A personal QR card for every guest
+          span.eyebrow.ember Invitations and ticketed events, together
           h1 Send every guest their own card. #[em Scan it at the door.]
           p.hero-lede
-            | Pick an occasion, choose your colour, add the guest list. Each person gets a card with their name and a QR code, delivered on WhatsApp or by SMS. On the day, your phone camera is the guest list.
+            | Create personal QR invitations for celebrations, or publish ticket tiers for a movie, marathon, comedy show or concert. Guests can reserve online, pay by mobile money, and enter with a QR ticket.
           .hero-cta
             if isLoggedIn
               a.btn.btn-primary.btn-lg(href='/dashboard') Go to your events
@@ -19,9 +19,9 @@ block content
           p.hero-note Kiswahili or English messages &middot; single and double cards &middot; works with any phone camera
 
         .hero-stack(data-reveal aria-hidden='false')
-          img.c2(src='/img/showcase/birthday.jpg?v=2' alt='Sample birthday invitation card with burgundy flowers' width='600' height='833')
-          img.c3(src='/img/showcase/grad1.jpg' alt='Sample graduation party card in forest green with a mortarboard' width='600' height='833')
-          img.c1(src='/img/showcase/wedding.jpg' alt='Sample wedding invitation card with an arch and a QR code' width='600' height='833')
+          img.c2(src='/img/showcase/birthday.jpg?v=4' alt='Sample birthday invitation card with burgundy details' width='600' height='833')
+          img.c3(src='/img/showcase/graduation.jpg?v=4' alt='Sample graduation party card with navy and gold details' width='600' height='833')
+          img.c1(src='/img/showcase/wedding.jpg?v=4' alt='Sample wedding invitation card with a blush arch and a QR code' width='600' height='833')
           .scan-chip
             i.bi.bi-check-circle-fill
             div
@@ -37,24 +37,24 @@ block content
         div.section-title
           span.section-label 01 / A simpler way to host
           h2 From guest list to gate, in four clear steps.
-        p Nothing to print and no one squinting at a paper list on the day. Create, send and check in from one place.
+        p Create invitations or open ticket sales, then manage entry from one place.
       .steps
         .step(data-reveal)
           .num 1
-          h3 Choose the occasion and a colour
-          p Ten occasions, from harusi to mahafali. Pick a design and a colour, and the whole card is tinted to match. Or upload your own background.
+          h3 Choose your event type
+          p Select an invitation occasion or create a ticketed movie, sports, comedy or music event. Choose a design and add the date and venue.
         .step(data-reveal)
           .num 2
-          h3 Add your guests
-          p Type them in, or upload a CSV or Excel file. Numbers like 0712 345 678 are tidied up automatically, and each guest is marked Single or Double.
+          h3 Add guests or set ticket tiers
+          p Upload invitation guests, or configure ticket prices and capacity for public booking. Each online reservation is for one attendee.
         .step(data-reveal)
           .num 3
-          h3 Send the cards
-          p WhatsApp, SMS or both. You can see sent and failed for every guest, and resend only the ones that failed.
+          h3 Send invitations or share your link
+          p Deliver QR invitations over WhatsApp or SMS, or let ticket buyers reserve online and pay securely by mobile money.
         .step(data-reveal)
           .num 4
           h3 Scan at the gate
-          p Green means come in. Amber means this card was already used, and shows when. Red means the code is not ours.
+          p Check in invited guests and confirmed ticket holders with a QR scan. Each ticket can be used once.
 
   //- ---------------- Occasions ----------------
   section#occasions(style='padding-bottom:0')
@@ -62,12 +62,12 @@ block content
       .section-head(data-reveal style='margin-bottom:2.5rem')
         div.section-title
           span.section-label 02 / Made for your moment
-          h2 Ten occasions. Your colour.
+          h2 Celebrations and live events.
         p Every design redraws itself in the colour you pick. These are samples; yours will carry your names and date.
     .strip(role='list')
       each c in categories
         a(href=isLoggedIn ? '/dashboard' : '/register' role='listitem' data-reveal)
-          img(src=`/img/showcase/${c.key}.jpg${c.key === 'birthday' ? '?v=2' : ''}` alt=`Sample ${c.label.toLowerCase()} invitation card` loading='lazy' width='600' height='833')
+          img(src=`/img/showcase/${c.key}.jpg?v=4` alt=`Sample ${c.label.toLowerCase()} invitation card` loading='lazy' width='600' height='833')
           span.cap
             b= c.label
             small= c.sw
@@ -99,7 +99,7 @@ block content
         article.package-card(data-reveal)
           .package-card-head
             span.package-name Tier 1
-            p.package-price TSh 90,000/=
+            p.package-price TSh 120,000/=
             p.package-invites 100 invitations
           ul.package-features
             li
@@ -116,7 +116,7 @@ block content
           .package-card-head
             span.package-badge Most popular
             span.package-name Tier 2
-            p.package-price TSh 150,000/=
+            p.package-price TSh 300,000/=
             p.package-invites 200 invitations
           ul.package-features
             li
@@ -135,7 +135,7 @@ block content
         article.package-card(data-reveal)
           .package-card-head
             span.package-name Tier 3
-            p.package-price TSh 200,000/=
+            p.package-price TSh 400,000/=
             p.package-invites 300 invitations
           ul.package-features
             li

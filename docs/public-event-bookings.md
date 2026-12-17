@@ -1,0 +1,36 @@
+# Public event bookings
+
+Movie screenings, sports and marathons, comedy shows, and music concerts use generated landscape QR tickets, not invitation cards. Each reservation is for one attendee; seat selection and multi-ticket orders are not currently supported.
+
+## Set up an event
+
+1. Create a booking event from the organiser dashboard.
+   Choose a ticket design and colour in the creation form. The previews are samples with invalid QR codes; issued tickets include the attendee and event details. To change the design later, use **Edit event**; issued tickets will be regenerated.
+2. Open **Manage ticket tiers** on the event page.
+3. Add Standard, VIP, or custom ticket types (for example VIP I or VIP II), each with a whole-number public price of at least TSh 1 and a capacity. Add as many as needed; neither Standard nor VIP is required.
+4. Share the public booking link shown on the event page.
+5. To issue a complimentary ticket, use the event's organizer dashboard. Only the event owner or an administrator can issue one; the action is capacity-limited and records the issuing account.
+
+Each tier tracks sold tickets and temporary pending-payment reservations separately. Capacity cannot be reduced below its sold and reserved count. A tier can be taken off sale without deleting its booking history.
+
+## Payments and entry
+
+Public reservations require payment through the existing SplashPay mobile-money integration. Set `SPLASHPAY_API_KEY`, `SPLASHPAY_API_SECRET`, `SPLASHPAY_ENV`, and `SPLASHPAY_WEBHOOK_SECRET` as for package payments, and configure SplashPay to send signed payment callbacks to the existing `/webhooks/splashpay` endpoint. Complimentary tickets are issued only by an authorized organizer or administrator and do not contact SplashPay.
+
+Pending payments hold one ticket for 20 minutes. A ticket image and unique QR entry token are generated only after verified payment or authorized complimentary issuance. The public ticket page and gate scanner handle entry. Failed or cancelled payments release the hold. A successful callback received after a reservation has expired is marked for organiser review rather than over-selling the tier.
+
+For paid bookings, attendees provide a separate WhatsApp number. Once payment is verified, a durable job sends the ticket image with a short message and a link to its download page. One organiser WhatsApp credit is reserved per ticket and refunded after terminal delivery failure. If no credit is available, payment remains confirmed and delivery is marked failed; the attendee can still open the ticket from the confirmation. Provider acceptance does not guarantee delivery. Complimentary tickets are not sent automatically. Local simulated bookings also queue a message and can consume credits.
+
+Ticket messaging requires a linked WhatsApp provider, a publicly reachable HTTPS `APP_URL`, and a publicly accessible HTTPS ticket image or configured object storage. The `log` provider does not deliver tickets; those jobs fail and their credits are refunded. See [Messaging queue and card object storage](messaging-and-storage.md). Before upgrading an existing database, back it up and run `node scripts/migrateTicketMessaging.js` to add the WhatsApp number and ticket job type. This targeted migration does not drop foreign keys. Restart all application workers after upgrading. Pending bookings made before the upgrade have no WhatsApp number and cannot be sent automatically.
+
+### Local checkout testing
+
+Set `NODE_ENV=development` and `TICKET_TEST_PAYMENTS=true` in the local environment, then restart the app. Only requests when both are set bypass payment, regardless of host or proxy, so never expose such an instance publicly. The booking page and ticket clearly identify the simulated payment, and no money is collected. Test bookings use ticket capacity and produce scannable tickets but are excluded from paid revenue. Use a separate test database and test events; disable the flag after testing. Never enable it against a shared or production database.
+
+Ticket events store a general description and category-specific details: film title/language/rating/runtime; race or sport distance/route/cut-off; comedy performers/age restriction/duration; or music performers/genre/doors-open time.
+
+Before deploying, back up the database and run `npm run migrate` to add ticket tables, booking tokens, event details, complimentary issuer fields, and the new event categories. Do not run this schema migration against production without the usual backup and deployment checks.
+
+## Ticket designs
+
+All ticket designs share one master layout (details and artwork on the left, perforated divider, QR stub with the Digify logo and admission number on the right). Designs (Modern, Vibrant, Bold, Retro, Luxury, Corporate) only change colours, patterns and typography; the illustrations follow the event type (concert, marathon/running, football, basketball, boxing, cycling, comedy, movie). Tickets are 1800 x 660 px. Previews are available as `/ticket-preview/<design>?color=%23rrggbb&category=<category>` with `&format=png` (2x) or `&format=pdf` for print. Tickets already generated keep their old artwork until the event is edited.

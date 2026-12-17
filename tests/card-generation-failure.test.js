@@ -3,13 +3,14 @@
 process.env.CARD_STORAGE_PROVIDER = 'local';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { Op } = require('sequelize');
 const { Guest, User, MessageJob } = require('../models');
 const guests = require('../controllers/guestController');
 const { defaultDesign } = require('../services/canvasDesignService');
 const { deleteCardFile } = require('../services/cardGeneratorService');
 
 test('failed card jobs stop retrying automatically and can be retried explicitly', async () => {
-  const originals = { findAll: Guest.findAll, findByPk: User.findByPk, count: MessageJob.count };
+  const originals = { findAll: Guest.findAll, countGuests: Guest.count, findByPk: User.findByPk, count: MessageJob.count };
   const event = {
     id: 'failure-test', userId: 1, category: 'confirmation', eventName: 'Amina Mushi',
     eventDate: new Date('2027-07-18T13:00:00Z'), venue: 'Church', venueAddress: 'Dodoma',
@@ -22,7 +23,7 @@ test('failed card jobs stop retrying automatically and can be retried explicitly
   let queries = 0;
   const list = async () => {
     let response;
-    await guests.list({ event }, { json: (body) => { response = body; } });
+    await guests.list({ event, query: {} }, { json: (body) => { response = body; } });
     return response;
   };
   const waitForJob = async () => {
@@ -33,7 +34,11 @@ test('failed card jobs stop retrying automatically and can be retried explicitly
     }
   };
   try {
-    Guest.findAll = async () => { queries += 1; return [guest]; };
+    Guest.findAll = async (query) => {
+      queries += 1;
+      return query.where.id && query.where.id[Op.gt] ? [] : [guest];
+    };
+    Guest.count = async () => 1;
     User.findByPk = async () => ({ invitationContactName: null, invitationContactPhone: null });
     MessageJob.count = async () => 0;
     assert.equal(guests.startCardJob(event, true), true);
@@ -53,6 +58,7 @@ test('failed card jobs stop retrying automatically and can be retried explicitly
   } finally {
     if (guest.generatedCardUrl) await deleteCardFile(guest.generatedCardUrl);
     Guest.findAll = originals.findAll;
+    Guest.count = originals.countGuests;
     User.findByPk = originals.findByPk;
     MessageJob.count = originals.count;
   }

@@ -13,12 +13,16 @@ const CATEGORIES = [
   'graduation',
   'send-off',
   'confirmation',
+  'movie',
+  'sports-marathon',
+  'comedy-show',
+  'music-concert',
 ];
 
 const CardTemplate = sequelize.define(
   'CardTemplate',
   {
-    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
     name: { type: DataTypes.STRING(80), allowNull: false },
     category: { type: DataTypes.ENUM(...CATEGORIES), allowNull: false },
     // Key of a recolourable design in services/templateDesigns.js (null for legacy image-only templates)
@@ -27,11 +31,11 @@ const CardTemplate = sequelize.define(
     backgroundImageUrl: { type: DataTypes.STRING(255), allowNull: false },
     textColor: { type: DataTypes.STRING(9), allowNull: false, defaultValue: '#2b2b2b' },
     // QR top-left corner (px) on the 1080 x 1500 card canvas
-    qrPositionX: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 390 },
-    qrPositionY: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1040 },
+    qrPositionX: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 390 },
+    qrPositionY: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 1040 },
     // Guest name anchor (text is centred on X, baseline at Y)
-    namePositionX: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 540 },
-    namePositionY: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 700 },
+    namePositionX: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 540 },
+    namePositionY: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 700 },
   },
   { tableName: 'card_templates' }
 );

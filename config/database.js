@@ -3,6 +3,8 @@ require('dotenv').config();
 const { Sequelize } = require('sequelize');
 
 const isProd = process.env.NODE_ENV === 'production';
+const configuredPoolMax = Number.parseInt(process.env.DB_POOL_MAX, 10);
+const poolMax = Number.isInteger(configuredPoolMax) && configuredPoolMax > 0 ? configuredPoolMax : 10;
 
 let sequelize;
 
@@ -27,7 +29,7 @@ if (process.env.DB_DIALECT === 'sqlite') {
       // Dar es Salaam is UTC+3 all year (no DST)
       timezone: '+03:00',
       logging: process.env.DB_LOGGING === 'true' ? console.log : false,
-      pool: { max: 10, min: 0, acquire: 30000, idle: 10000 },
+      pool: { max: poolMax, min: 0, acquire: 30000, idle: 10000 },
     }
   );
 }

@@ -9,6 +9,7 @@ const { isEventBusy } = require('./guestController');
 const { packages } = require('../services/packageCatalog');
 const { sanitizeEmail } = require('../utils/sanitizeInput');
 const { getSmtpConfig, verifySmtpConnection, sendAdminPasswordResetEmail } = require('../services/passwordResetEmailService');
+const { invitedCounts } = require('../services/invitationStatsService');
 
 const PAGE_SIZE = 25;
 const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
@@ -242,10 +243,11 @@ exports.dashboard = async (req, res) => {
           raw: true,
         })
       : [];
-  const [guestRows, cardRows, attendedRows] = await Promise.all([
+  const [guestRows, cardRows, attendedRows, invited] = await Promise.all([
     groupedCount(),
     groupedCount({ generatedCardUrl: { [Op.ne]: null } }),
     groupedCount({ attendanceStatus: 'ATTENDED' }),
+    invitedCounts(eventIds),
   ]);
   const counts = new Map();
   for (const [rows, key] of [[guestRows, 'guests'], [cardRows, 'cards'], [attendedRows, 'attended']]) {
@@ -271,6 +273,7 @@ exports.dashboard = async (req, res) => {
       accentColor: event.accentColor,
       createdAt: formatShortDateTime(event.createdAt),
       ...stats,
+      invited: invited.get(Number(event.id)) || 0,
     });
   });
 
