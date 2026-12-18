@@ -1,0 +1,28 @@
+extends layout
+include mixins/public-event-card.pug
+
+block content
+  .frame.discover-page
+    a.back-link(href='/') ← Back to home
+    header.discover-page-header
+      span.section-kicker Discover
+      h1 Find your next event.
+      p Explore screenings, live music, comedy and sports events.
+    nav.discover-filters(aria-label='Filter events by date')
+      each option in [{key: 'latest', label: 'Latest'}, {key: 'upcoming', label: 'Upcoming'}, {key: 'past', label: 'Past'}]
+        a(href=`/discover?filter=${option.key}` class=filter === option.key ? 'is-active' : '' aria-current=filter === option.key ? 'page' : false)= option.label
+    if events.length
+      .discover-grid
+        each event in events
+          +publicEventCard(event)
+    else
+      .discover-empty
+        i.bi.bi-calendar-event(aria-hidden='true')
+        h2 No events to show
+        p Check back later or explore another filter.
+    nav.discover-pagination(aria-label='Event pages')
+      if page > 1
+        a.btn.btn-outline-primary(href=`/discover?filter=${filter}&page=${page - 1}`) Previous
+      span Page #{page} of #{pages}
+      if page < pages
+        a.btn.btn-outline-primary(href=`/discover?filter=${filter}&page=${page + 1}`) Next

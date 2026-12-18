@@ -2,6 +2,12 @@
 
 Movie screenings, sports and marathons, comedy shows, and music concerts use generated landscape QR tickets, not invitation cards. Each reservation is for one attendee; seat selection and multi-ticket orders are not currently supported.
 
+Active ticket events with a public booking link are listed publicly on the home page and at `/discover`. The home page shows the five most recently created; the directory can show latest, upcoming, or past events. Creating an event makes it discoverable, including before ticket tiers are added. Invitation-only events are not listed.
+
+Public event addresses use the event name and number, for example `/e/summer-concert-123`. The number identifies the event, so previously shared links continue working if the event is renamed. Older `/book/...` links also remain valid.
+
+Organisers can add, replace, or remove an optional cover in the event form. Covers appear in the organiser dashboard and public listings, and form a hero behind the event details on the organiser and booking pages. Images are stretched to fill each cover area, which can change their proportions. Upload a JPG, PNG, or WebP of up to 1 MB and 40 megapixels; cover files are stored in `public/uploads`, so this directory must be shared and persistent across application instances. Existing events without covers use a category placeholder in listings.
+
 ## Set up an event
 
 1. Create a booking event from the organiser dashboard.
@@ -12,12 +18,16 @@ Movie screenings, sports and marathons, comedy shows, and music concerts use gen
 5. To issue a complimentary ticket, use the event's organizer dashboard. Only the event owner or an administrator can issue one; the action is capacity-limited and records the issuing account.
 
 Each tier tracks sold tickets and temporary pending-payment reservations separately. Capacity cannot be reduced below its sold and reserved count. A tier can be taken off sale without deleting its booking history.
+The organiser's recently issued tickets list shows confirmed tickets, newest first, with 10 per page; older tickets remain accessible through pagination.
+The guest and attendee searches match the beginning of a name or stored phone number and show up to 20 results per page. Booking search indexes are created by the application's normal model synchronization at startup; back up the database before upgrading and allow time for index creation on large booking tables.
 
 ## Payments and entry
 
 Public reservations require payment through the existing SplashPay mobile-money integration. Set `SPLASHPAY_API_KEY`, `SPLASHPAY_API_SECRET`, `SPLASHPAY_ENV`, and `SPLASHPAY_WEBHOOK_SECRET` as for package payments, and configure SplashPay to send signed payment callbacks to the existing `/webhooks/splashpay` endpoint. Complimentary tickets are issued only by an authorized organizer or administrator and do not contact SplashPay.
 
 Pending payments hold one ticket for 20 minutes. A ticket image and unique QR entry token are generated only after verified payment or authorized complimentary issuance. The public ticket page and gate scanner handle entry. Failed or cancelled payments release the hold. A successful callback received after a reservation has expired is marked for organiser review rather than over-selling the tier.
+
+Ticket images generated before the QR-code fix must be replaced: open the attendee's ticket link or the organiser's event page to regenerate them, then share or download the updated image. Previously downloaded or WhatsApp-delivered images remain invalid and are not resent automatically. Configure `APP_URL` to the publicly reachable application URL so phone cameras can open the verification page.
 
 For paid bookings, attendees provide a separate WhatsApp number. Once payment is verified, a durable job sends the ticket image with a short message and a link to its download page. One organiser WhatsApp credit is reserved per ticket and refunded after terminal delivery failure. If no credit is available, payment remains confirmed and delivery is marked failed; the attendee can still open the ticket from the confirmation. Provider acceptance does not guarantee delivery. Complimentary tickets are not sent automatically. Local simulated bookings also queue a message and can consume credits.
 

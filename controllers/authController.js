@@ -5,12 +5,99 @@ const { Op } = require('sequelize');
 const { sequelize, User, PasswordReset } = require('../models');
 const { normalizeTzPhone } = require('../utils/phone');
 const { getSmtpConfig, verifySmtpConnection, sendPasswordResetEmail } = require('../services/passwordResetEmailService');
+const accountEmail = require('../services/accountEmailService');
 const { sanitizeText, sanitizeEmail } = require('../utils/sanitizeInput');
 const { appUrl } = require('../services/cardGeneratorService');
 
 const FREE_SMS = 2;
 const FREE_WA = 2;
 const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const EMAIL_CONFIRMATION_TTL_MS = 24 * 60 * 60 * 1000;
+const LOGIN_LOCK_MS = 5 * 60 * 1000;
+const MAX_FAILED_LOGINS = 5;
+
+function loginLock(user) {
+  if (user.loginPermanentlyLocked) return { permanent: true };
+  const until = user.loginLockedUntil && new Date(user.loginLockedUntil).getTime();
+  return until > Date.now() ? { permanent: false, until } : null;
+}
+
+function renderLoginLock(res, email, lock, warning = '') {
+  return res.status(lock.permanent ? 403 : 429).render('login', {
+    authMode: 'login', title: 'Sign in', email,
+    error: (lock.permanent
+      ? 'This account is locked. Contact an administrator to unlock it.'
+      : 'Too many incorrect passwords. Try again after the countdown.') + warning,
+    lockUntil: lock.until || null,
+  });
+}
+
+async function notifySecurityLock(user, permanent) {
+  const recipients = user.emailVerified ? ['user', 'admin'] : ['admin'];
+  let failed = false;
+  for (const recipient of recipients) {
+    try {
+      await accountEmail.sendSecurityNotification(user, permanent, recipient);
+    } catch (error) {
+      failed = true;
+      logAccountEmailFailure(`Security notification to ${recipient}`, error);
+    }
+  }
+  return failed ? ' A security notification could not be sent; contact support.' : '';
+}
+
+function emailConfirmation() {
+  const token = crypto.randomBytes(32).toString('base64url');
+  return {
+    token,
+    tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+    expiresAt: new Date(Date.now() + EMAIL_CONFIRMATION_TTL_MS),
+  };
+}
+
+function confirmationWhere(token) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  return {
+    emailVerified: false,
+    emailVerificationTokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+    emailVerificationExpiresAt: { [Op.gt]: new Date() },
+  };
+}
+
+async function notifyRegistration(user) {
+  if (!user.registrationNoticePending) return;
+  await accountEmail.sendRegistrationNotification(user);
+  await user.update({ registrationNoticePending: false });
+}
+
+function logAccountEmailFailure(kind, error) {
+  console.error(`[auth] ${kind} email failed (code=${error.code || 'unknown'}, command=${error.command || 'unknown'}).`);
+}
+
+async function completeUserSignIn(req, res, user, method) {
+  await new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+  req.session.userId = user.id;
+  req.session.authVersion = Number(user.authVersion || 0);
+  await new Promise((resolve, reject) => req.session.save((error) => error ? reject(error) : resolve()));
+  const warnings = [];
+  try {
+    await notifyRegistration(user);
+  } catch (error) {
+    logAccountEmailFailure('Registration notification', error);
+    warnings.push('The registration notification could not be sent to the site owner.');
+  }
+  try {
+    await accountEmail.sendSignInNotification(user, method);
+  } catch (error) {
+    logAccountEmailFailure('Sign-in notification', error);
+    warnings.push('Your sign-in notification email could not be sent.');
+  }
+  if (warnings.length) {
+    req.session.accountEmailWarning = `${warnings.join(' ')} Please contact support if the problem continues.`;
+    await new Promise((resolve, reject) => req.session.save((error) => error ? reject(error) : resolve()));
+  }
+  return res.redirect('/dashboard');
+}
 
 exports.showLogin = (req, res) =>
   res.render('login', {
@@ -165,25 +252,111 @@ exports.register = async (req, res) => {
     return fail('Invitation contact phone must be a valid Tanzanian mobile number.');
   }
   if (await User.findOne({ where: { email: form.email } })) return fail('An account with that email already exists.');
+  if (!getSmtpConfig()) {
+    return res.status(503).render('register', { authMode: 'register', title: 'Create account', error: 'Account confirmation email is temporarily unavailable. Please try again later.', form });
+  }
 
-  const user = await User.create({
-    fullName: form.fullName,
-    email: form.email,
-    phone: normalizedPhone,
-    invitationContactName: form.invitationContactName || null,
-    invitationContactPhone: normalizedInvitationPhone,
-    passwordHash: await bcrypt.hash(password, 12),
-    smsCredits: FREE_SMS,
-    whatsappCredits: FREE_WA,
-    signupMethod: 'PASSWORD',
-    lastSignInMethod: 'PASSWORD',
-  });
+  const confirmation = emailConfirmation();
+  let user;
+  try {
+    user = await User.create({
+      fullName: form.fullName,
+      email: form.email,
+      phone: normalizedPhone,
+      invitationContactName: form.invitationContactName || null,
+      invitationContactPhone: normalizedInvitationPhone,
+      passwordHash: await bcrypt.hash(password, 12),
+      emailVerified: false,
+      emailVerificationTokenHash: confirmation.tokenHash,
+      emailVerificationExpiresAt: confirmation.expiresAt,
+      registrationNoticePending: true,
+      smsCredits: FREE_SMS,
+      whatsappCredits: FREE_WA,
+      signupMethod: 'PASSWORD',
+      lastSignInMethod: 'PASSWORD',
+    });
+  } catch (error) {
+    if (error.name === 'SequelizeUniqueConstraintError' && error.fields?.email) {
+      return fail('An account with that email already exists.');
+    }
+    throw error;
+  }
 
-  req.session.regenerate((err) => {
-    if (err) throw err;
-    req.session.userId = user.id;
-    req.session.save(() => res.redirect('/dashboard'));
+  try {
+    await accountEmail.sendConfirmationEmail(user, confirmation.token);
+  } catch (error) {
+    logAccountEmailFailure('Account confirmation', error);
+    return res.status(503).render('register', {
+      authMode: 'register', title: 'Create account',
+      error: 'Your account was created, but the confirmation email could not be sent. Request another confirmation link below.',
+      form,
+    });
+  }
+  return res.render('confirmation-sent', { title: 'Check your email', email: user.email });
+};
+
+exports.showResendConfirmation = (_req, res) =>
+  res.render('resend-confirmation', { title: 'Resend confirmation', email: '', error: null, success: null });
+
+exports.resendConfirmation = async (req, res) => {
+  const email = sanitizeEmail(req.body.email);
+  const render = (status, error, success) =>
+    res.status(status).render('resend-confirmation', { title: 'Resend confirmation', email, error, success });
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 160) return render(422, 'Enter a valid email address.', null);
+  if (!getSmtpConfig()) return render(503, 'Account confirmation email is temporarily unavailable. Please try again later.', null);
+  const user = await User.findOne({ where: { email, emailVerified: false } });
+  if (user) {
+    const confirmation = emailConfirmation();
+    await user.update({ emailVerificationTokenHash: confirmation.tokenHash, emailVerificationExpiresAt: confirmation.expiresAt });
+    try {
+      await accountEmail.sendConfirmationEmail(user, confirmation.token);
+    } catch (error) {
+      logAccountEmailFailure('Account confirmation', error);
+      return render(503, 'The confirmation email could not be sent. Please try again later.', null);
+    }
+  }
+  return render(200, null, 'If an unconfirmed account exists for that email, a confirmation link has been sent.');
+};
+
+exports.showConfirmEmail = async (req, res) => {
+  const token = sanitizeText(req.query.token);
+  const where = confirmationWhere(token);
+  const user = where ? await User.findOne({ where }) : null;
+  return res.status(user ? 200 : 400).render('confirm-email', {
+    title: 'Confirm your account', token: user ? token : '', success: false, warning: null,
+    error: user ? null : 'This confirmation link is invalid or has expired. Request a new link.',
   });
+};
+
+exports.confirmEmail = async (req, res) => {
+  const token = sanitizeText(req.body.token);
+  const where = confirmationWhere(token);
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const confirmation = typeof req.body.confirmPassword === 'string' ? req.body.confirmPassword : '';
+  const render = (status, error, validToken = token) => res.status(status).render('confirm-email', {
+    title: 'Confirm your account', token: validToken, success: false, warning: null, error,
+  });
+  if (!where) return render(400, 'This confirmation link is invalid or has expired. Request a new link.', '');
+  if (password.length < 8) return render(422, 'Your password must be at least 8 characters.');
+  if (password !== confirmation) return render(422, 'The passwords do not match.');
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = await sequelize.transaction(async (transaction) => {
+    const account = await User.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
+    if (!account) return null;
+    await account.update({
+      passwordHash, emailVerified: true, emailVerificationTokenHash: null, emailVerificationExpiresAt: null,
+    }, { transaction });
+    return account;
+  });
+  if (!user) return render(400, 'This confirmation link is invalid or has expired. Request a new link.', '');
+  let warning = null;
+  try {
+    await notifyRegistration(user);
+  } catch (error) {
+    logAccountEmailFailure('Registration notification', error);
+    warning = 'Your account is confirmed, but the registration notification could not be sent to the site owner. It will be retried when you sign in.';
+  }
+  return res.render('confirm-email', { title: 'Account confirmed', token: '', success: true, warning, error: null });
 };
 
 exports.updateInvitationContact = async (req, res) => {
@@ -199,7 +372,7 @@ exports.updateInvitationContact = async (req, res) => {
   if (invitationContactPhone && !normalizedPhone) return res.redirect('/dashboard?contact=invalid');
 
   const user = await User.findByPk(req.session.userId);
-  if (!user) return res.status(404).render('error', { title: 'Account not found', message: 'Your account could not be found.' });
+  if (!user) return res.status(404).render('error', { errorStatus: 404, title: 'Account not found', message: 'Your account could not be found.' });
   await user.update({
     invitationContactName: invitationContactName || null,
     invitationContactPhone: normalizedPhone,
@@ -218,7 +391,7 @@ exports.updateProfile = async (req, res) => {
 
   const user = await User.findByPk(req.session.userId);
   if (!user) {
-    return res.status(404).render('error', { title: 'Account not found', message: 'Your account could not be found.' });
+    return res.status(404).render('error', { errorStatus: 404, title: 'Account not found', message: 'Your account could not be found.' });
   }
   await user.update({ fullName, phone: normalizedPhone });
   return res.redirect('/dashboard?profile=updated');
@@ -227,18 +400,47 @@ exports.updateProfile = async (req, res) => {
 exports.login = async (req, res) => {
   const email = sanitizeEmail(req.body.email);
   const password = typeof req.body.password === 'string' ? req.body.password : '';
-  const user = email ? await User.findOne({ where: { email } }) : null;
-  const valid = user ? await bcrypt.compare(password, user.passwordHash) : await bcrypt.compare(password, '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidin');
-
-  if (!user || !valid) {
+  const result = await sequelize.transaction(async (transaction) => {
+    const user = email ? await User.findOne({ where: { email }, transaction, lock: transaction.LOCK.UPDATE }) : null;
+    if (!user) {
+      await bcrypt.compare(password, '$2b$12$KV0foB587eG2IQO7k62Y7.2SwmT1tT7zni3/OTb0h.rhYjZ0VNy0y');
+      return { user: null };
+    }
+    const lock = loginLock(user);
+    if (lock) return { user, lock };
+    const valid = await bcrypt.compare(password, user.passwordHash);
+    if (!valid) {
+      if (user.loginLockedUntil) {
+        await user.update({
+          loginPermanentlyLocked: true,
+          loginLockedUntil: null,
+          authVersion: Number(user.authVersion || 0) + 1,
+        }, { transaction });
+        return { user, lock: { permanent: true }, notify: true };
+      }
+      const failures = Number(user.failedLoginCount || 0) + 1;
+      const until = failures >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOGIN_LOCK_MS) : null;
+      await user.update({ failedLoginCount: failures, loginLockedUntil: until }, { transaction });
+      return until ? { user, lock: { permanent: false, until: until.getTime() }, notify: true } : { user, valid: false };
+    }
+    if (!user.emailVerified) return { user, unverified: true };
+    await user.update({ failedLoginCount: 0, loginLockedUntil: null, lastSignInMethod: 'PASSWORD' }, { transaction });
+    return { user, valid: true };
+  });
+  if (result.lock) {
+    const warning = result.notify ? await notifySecurityLock(result.user, result.lock.permanent) : '';
+    return renderLoginLock(res, email, result.lock, warning);
+  }
+  if (!result.user || !result.valid && !result.unverified) {
     return res.status(401).render('login', { authMode: 'login', title: 'Sign in', error: 'Incorrect email or password.', email });
   }
-  await user.update({ lastSignInMethod: 'PASSWORD' });
-  req.session.regenerate((err) => {
-    if (err) throw err;
-    req.session.userId = user.id;
-    req.session.save(() => res.redirect('/dashboard'));
-  });
+  if (result.unverified) {
+    return res.status(403).render('login', {
+      authMode: 'login', title: 'Sign in', email,
+      error: 'Confirm your email before signing in. Request a new confirmation link if needed.',
+    });
+  }
+  return completeUserSignIn(req, res, result.user, 'PASSWORD');
 };
 
 function googleConfig() {
@@ -321,33 +523,36 @@ exports.googleAuthCallback = async (req, res) => {
     return res.redirect('/login?google=failed');
   }
 
-  let user = await User.findOne({ where: { googleId } });
-  if (!user) {
-    user = await User.findOne({ where: { email } });
-    if (user && user.googleId && user.googleId !== googleId) return res.redirect('/login?google=failed');
+  const result = await sequelize.transaction(async (transaction) => {
+    let user = await User.findOne({ where: { googleId }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!user) {
+      user = await User.findOne({ where: { email }, transaction, lock: transaction.LOCK.UPDATE });
+      if (user && user.googleId && user.googleId !== googleId) return { conflict: true };
+    }
     if (user) {
-      await user.update({ googleId, lastSignInMethod: 'GOOGLE' });
+      const lock = loginLock(user);
+      if (lock) return { user, lock };
+      const updates = { googleId, lastSignInMethod: 'GOOGLE', failedLoginCount: 0, loginLockedUntil: null };
+      if (!user.emailVerified) {
+        updates.emailVerified = true;
+        updates.emailVerificationTokenHash = null;
+        updates.emailVerificationExpiresAt = null;
+        updates.passwordHash = await bcrypt.hash(crypto.randomBytes(48).toString('base64url'), 12);
+      }
+      await user.update(updates, { transaction });
     } else {
       user = await User.create({
-        fullName: fullName.slice(0, 120),
-        email,
-        phone: null,
+        fullName: fullName.slice(0, 120), email, phone: null,
         passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('base64url'), 12),
-        googleId,
-        signupMethod: 'GOOGLE',
-        lastSignInMethod: 'GOOGLE',
-        smsCredits: FREE_SMS,
-        whatsappCredits: FREE_WA,
-      });
+        googleId, signupMethod: 'GOOGLE', lastSignInMethod: 'GOOGLE',
+        emailVerified: true, registrationNoticePending: true, smsCredits: FREE_SMS, whatsappCredits: FREE_WA,
+      }, { transaction });
     }
-  } else {
-    await user.update({ lastSignInMethod: 'GOOGLE' });
-  }
-
-  await new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
-  req.session.userId = user.id;
-  await new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
-  return res.redirect('/dashboard');
+    return { user };
+  });
+  if (result.conflict) return res.redirect('/login?google=failed');
+  if (result.lock) return renderLoginLock(res, email, result.lock);
+  return completeUserSignIn(req, res, result.user, 'GOOGLE');
 };
 
 exports.logout = (req, res, next) => {

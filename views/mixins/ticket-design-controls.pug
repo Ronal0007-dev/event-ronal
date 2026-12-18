@@ -3,7 +3,7 @@ mixin ticketDesignControls(prefix, selected, color, inactive, category, logoUrl)
   .mb-3
     label.form-label(for=`${prefix}TicketLogo`) Event logo (optional)
     input.form-control(id=`${prefix}TicketLogo` type='file' name='ticketLogo' accept='image/jpeg,image/png,image/webp' disabled=inactive)
-    .form-text Appears as a soft blurred watermark across the ticket. JPG, PNG or WebP up to 8MB.
+    .form-text Appears as a soft blurred watermark across the ticket. JPG, PNG or WebP up to 1 MB.
     if logoUrl
       .form-check.mt-2
         input.form-check-input(id=`${prefix}RemoveTicketLogo` type='checkbox' name='removeTicketLogo' value='true')

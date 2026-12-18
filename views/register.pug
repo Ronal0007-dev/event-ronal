@@ -11,6 +11,7 @@ block content
       .auth-panel
         h2 Create your account
         p.sub= googleAuthEnabled ? 'Free to start. Create an account with Google or your email.' : 'Free to start.'
+        p.form-text Email accounts must be confirmed before signing in. You will choose your password again when confirming.
         if error
           .alert.alert-danger(role='alert')= error
         form(method='post' action='/register' novalidate)
@@ -52,3 +53,4 @@ block content
         p.mt-4.mb-0.muted
           | Already registered? 
           a(href='/login') Sign in
+        p.mt-2.mb-0: a(href='/resend-confirmation') Resend confirmation email

@@ -1,0 +1,21 @@
+extends layout
+
+block content
+  .frame
+    .auth-split
+      .auth-aside
+        span.eyebrow.ember Account confirmation
+        h1 Your next step is #[em one email away.]
+        p Request a new link to confirm your email and activate your account.
+      .auth-panel
+        h2 Resend confirmation email
+        if error
+          .alert.alert-danger(role='alert')= error
+        if success
+          .alert.alert-success(role='status')= success
+        form(method='post' action='/resend-confirmation' novalidate)
+          .mb-4
+            label.form-label(for='email') Email
+            input#email.form-control(type='email' name='email' value=email required autocomplete='email')
+          button.btn.btn-primary.btn-lg.w-100(type='submit') Send confirmation link
+        p.mt-4.mb-0: a(href='/login') Back to sign in

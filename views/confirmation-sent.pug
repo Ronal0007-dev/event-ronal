@@ -1,0 +1,15 @@
+extends layout
+
+block content
+  .frame
+    .auth-split
+      .auth-aside
+        span.eyebrow.ember Account confirmation
+        h1 Check your #[em inbox.]
+        p Confirm your email to finish setting up your account.
+      .auth-panel
+        h2 Confirmation email sent
+        p We sent a confirmation link to #[strong= email]. It expires in 24 hours.
+        p Open the link and choose your password to activate your account. Check your spam folder if the email does not arrive.
+        a.btn.btn-primary.btn-lg.w-100(href='/login') Back to sign in
+        p.mt-3.mb-0: a(href='/resend-confirmation') Resend confirmation email

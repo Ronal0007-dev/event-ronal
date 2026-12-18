@@ -43,7 +43,7 @@
   const pendingGets = new Map();
   function api(url, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
-    if (method !== 'GET' || options.body !== undefined || options.form) return apiRequest(url, options);
+    if (method !== 'GET' || options.body !== undefined || options.form || options.signal) return apiRequest(url, options);
     if (pendingGets.has(url)) return pendingGets.get(url);
     const request = apiRequest(url, options).finally(() => {
       if (pendingGets.get(url) === request) pendingGets.delete(url);
@@ -53,8 +53,8 @@
   }
 
   /** fetch wrapper: JSON in/out, throws Error(message) on failure, redirects to /login on 401 */
-  async function apiRequest(url, { method = 'GET', body, form } = {}) {
-    const init = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
+  async function apiRequest(url, { method = 'GET', body, form, signal } = {}) {
+    const init = { method, signal, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (form) {
       init.body = form;
     } else if (body !== undefined) {
@@ -64,9 +64,11 @@
     let res;
     try {
       res = await fetch(url, init);
-    } catch (_) {
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
       throw new Error('Network error — check your connection and try again.');
     }
+    if (signal?.aborted) throw new DOMException('Search superseded', 'AbortError');
     if (res.status === 401) {
       window.location.href = $('.admin-console') ? '/admin/login' : '/login';
       throw new Error('Session expired.');
@@ -74,7 +76,8 @@
     let data = {};
     try {
       data = await res.json();
-    } catch (_) {
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
       /* non-JSON response */
     }
     if (!res.ok || data.ok === false) {
@@ -84,6 +87,37 @@
     }
     if (method.toUpperCase() !== 'GET') pendingGets.clear();
     return data;
+  }
+
+  function latestSearchRequest() {
+    let controller;
+    let revision = 0;
+    const cancel = () => {
+      revision += 1;
+      controller?.abort();
+      controller = null;
+    };
+    return {
+      cancel,
+      async get(url) {
+        cancel();
+        const current = revision;
+        const request = new AbortController();
+        controller = request;
+        try {
+          const result = await api(url, { signal: request.signal });
+          if (current !== revision) throw new DOMException('Search superseded', 'AbortError');
+          return result;
+        } catch (error) {
+          if (request.signal.aborted && error.name !== 'AbortError') {
+            throw new DOMException('Search superseded', 'AbortError');
+          }
+          throw error;
+        } finally {
+          if (controller === request) controller = null;
+        }
+      },
+    };
   }
 
   function setBusy(form, busy) {
@@ -266,7 +300,42 @@
     const form = $('#contactForm');
     const notice = $('#contactNotice');
     const noticeText = $('#contactNoticeText');
+    const feedback = $('#contactFeedback');
     if (!form || !notice || !noticeText) return;
+
+    let feedbackModal;
+    let feedbackTimer;
+    let returnFocus;
+    if (feedback && window.bootstrap) {
+      feedbackModal = bootstrap.Modal.getOrCreateInstance(feedback);
+      feedback.addEventListener('shown.bs.modal', () => {
+        feedback.classList.add('contact-feedback-timing');
+        $('.contact-feedback-close', feedback).focus();
+        feedbackTimer = setTimeout(() => feedbackModal.hide(), 3000);
+      });
+      feedback.addEventListener('hide.bs.modal', () => {
+        clearTimeout(feedbackTimer);
+        if (feedback.contains(document.activeElement)) document.activeElement.blur();
+      });
+      feedback.addEventListener('hidden.bs.modal', () => {
+        feedback.classList.remove('contact-feedback-timing');
+        if (returnFocus?.isConnected) returnFocus.focus();
+      });
+    } else {
+      console.error('Contact feedback dialog is unavailable.');
+    }
+
+    function showFeedback(success, message) {
+      noticeText.textContent = message;
+      notice.classList.remove('contact-note-success', 'contact-note-error');
+      notice.classList.add(success ? 'contact-note-success' : 'contact-note-error');
+      if (!feedbackModal) return;
+      feedback.classList.toggle('contact-feedback-error', !success);
+      $('#contactFeedbackTitle').textContent = success ? 'Message sent' : 'Message not sent';
+      $('#contactFeedbackMessage').textContent = message;
+      $('#contactFeedbackIcon').className = `bi ${success ? 'bi-check-lg' : 'bi-exclamation-lg'}`;
+      feedbackModal.show();
+    }
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -278,6 +347,7 @@
       const button = $('button[type="submit"]', form);
       const label = $('[data-contact-submit-label]', button);
       const spinner = $('.spinner-border', button);
+      returnFocus = document.activeElement;
       button.disabled = true;
       label.textContent = 'Sending…';
       spinner.classList.remove('d-none');
@@ -285,12 +355,10 @@
 
       try {
         const result = await api('/contact', { method: 'POST', form: new URLSearchParams(new FormData(form)) });
-        noticeText.textContent = result.message;
-        notice.classList.add('contact-note-success');
         form.reset();
+        showFeedback(true, result.message);
       } catch (error) {
-        noticeText.textContent = error.message;
-        notice.classList.add('contact-note-error');
+        showFeedback(false, error.data?.message || 'We could not send your message. Please check your connection and try again.');
       } finally {
         button.disabled = false;
         label.textContent = 'Send message';
@@ -385,6 +453,7 @@
       const isBookingEvent = Boolean(bookingLabels[category]);
       const bookingDetails = $('#eventBookingDetails');
       bookingDetails.classList.toggle('d-none', !isBookingEvent);
+      $('#eventCover').disabled = !isBookingEvent;
       bookingDetails.querySelector('[name="description"]').disabled = !isBookingEvent;
       bookingDetails.querySelectorAll('.booking-detail-fields').forEach((section) => {
         const active = section.dataset.bookingCategory === category;
@@ -458,6 +527,7 @@
 
     function clearCustom() {
       fileInput.value = '';
+      fileInput.setCustomValidity('');
       previewWrap.classList.add('d-none');
       grid.classList.remove('dimmed');
       colourBlock.classList.remove('dimmed');
@@ -503,9 +573,9 @@
     fileInput.addEventListener('change', () => {
       const file = fileInput.files[0];
       if (!file) return clearCustom();
-      if (file.size > 8 * 1024 * 1024) {
+      if (file.size > 1024 * 1024) {
         clearCustom();
-        return showError(errBox, 'That image is larger than 8 MB.');
+        return showError(errBox, 'That image is larger than 1 MB.');
       }
       showError(errBox, '');
       previewImg.src = URL.createObjectURL(file);
@@ -543,17 +613,27 @@
     const base = `/api/events/${eventId}/ticket-tiers`;
     const errorBox = $('#ticketTierError');
     const bookingLink = $('#publicBookingLink');
+    const bookingAddress = $('#publicBookingAddress');
+    if (bookingAddress) bookingAddress.textContent = bookingAddress.href;
     const reviewList = $('#bookingReviewList');
     const complimentaryForm = $('#complimentaryTicketForm');
     const complimentaryError = $('#compTicketError');
     const complimentaryNotice = $('#compTicketNotice');
     const complimentaryTier = $('#compTicketTier');
     const ticketList = $('#issuedTicketList');
+    const ticketError = $('#issuedTicketError');
+    const ticketPager = $('#issuedTicketPager');
+    const ticketPrev = $('#issuedTicketPrev');
+    const ticketNext = $('#issuedTicketNext');
+    const ticketPageInfo = $('#issuedTicketPageInfo');
     const complimentaryKey = $('#compTicketIdempotencyKey');
     const tierType = $('#newTierType');
     const customTierName = $('#newTierName');
     const customTierNameField = $('#customTierNameField');
     let tiers = [];
+    let ticketPage = 1;
+    let ticketPages = 1;
+    let ticketRequest = 0;
     const newIdempotencyKey = () => {
       if (window.crypto?.randomUUID) return window.crypto.randomUUID();
       const bytes = new Uint8Array(16);
@@ -578,13 +658,13 @@
         <article class="ticket-tier-admin ${tier.active ? '' : 'is-inactive'}" data-tier-id="${tier.id}">
           <div class="ticket-tier-admin-head">
             <strong>${esc(tier.name)}</strong>
-            <span class="ticket-tier-admin-state">${tier.active ? 'On sale' : 'Not on sale'}</span>
+            <span class="ticket-tier-admin-state">${tier.active ? 'On sale' : 'Off sale'}</span>
           </div>
           <div class="ticket-tier-admin-fields">
             <label>Tier name<input class="form-control" data-tier-name value="${esc(tier.name)}" maxlength="80"></label>
             <label>Price (TSh)<input class="form-control" data-tier-price type="number" min="1" step="1" value="${tier.price}"></label>
             <label>Capacity<input class="form-control" data-tier-capacity type="number" min="1" max="10000000" step="1" value="${tier.capacity}"></label>
-            <span class="ticket-tier-count">${tier.sold} sold · ${tier.reserved} reserved · ${tier.available} available</span>
+            <span class="ticket-tier-count"><strong>${tier.sold}</strong> issued <span aria-hidden="true">·</span> <strong>${tier.reserved}</strong> held <span aria-hidden="true">·</span> <strong>${tier.available}</strong> available</span>
           </div>
           <div class="ticket-tier-admin-actions">
             <button class="btn btn-sm btn-outline-primary" type="button" data-tier-save>Save changes</button>
@@ -593,10 +673,49 @@
         </article>`).join('');
     }
 
-    async function refresh() {
-      const result = await api(base);
+    function renderTickets(result) {
+      if (!ticketList) return;
+      ticketPage = result.ticketPagination.page;
+      ticketPages = result.ticketPagination.pages;
+      ticketList.innerHTML = result.tickets.length
+        ? `<div class="issued-ticket-list">${result.tickets.map((ticket) => `
+          <div class="issued-ticket-row">
+            <span><strong>${esc(ticket.name)}</strong><small>${esc(ticket.tierName)} · ${ticket.source === 'TEST' ? 'Test (unpaid)' : ticket.source === 'COMPLIMENTARY' ? 'Complimentary' : 'Paid'}</small><small>Attendance: ${esc(ticket.attendanceStatus)} · WhatsApp: ${esc(ticket.whatsappStatus || 'NOT_SENT')}</small></span>
+            <span class="issued-ticket-contact"><small>+${esc(ticket.phone)}</small>${ticket.ticketUrl ? `<a href="${esc(ticket.ticketUrl)}" target="_blank" rel="noopener noreferrer">Open ticket <span class="visually-hidden">for ${esc(ticket.name)}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>` : '<small>Ticket unavailable</small>'}</span>
+          </div>`).join('')}</div>`
+        : '<p class="muted">No confirmed tickets yet.</p>';
+      ticketPager.hidden = result.ticketPagination.total === 0;
+      ticketPageInfo.textContent = `${result.ticketPagination.total} tickets · page ${ticketPage} of ${ticketPages}`;
+    }
+
+    function setTicketPagerBusy(busy) {
+      ticketPrev.disabled = busy || ticketPage <= 1;
+      ticketNext.disabled = busy || ticketPage >= ticketPages;
+    }
+
+    async function loadTicketPage(page) {
+      const request = ++ticketRequest;
+      setTicketPagerBusy(true);
+      try {
+        const result = await api(`${base}?ticketPage=${encodeURIComponent(page)}`);
+        if (request === ticketRequest) {
+          renderTickets(result);
+          showError(ticketError, '');
+        }
+        return result;
+      } finally {
+        if (request === ticketRequest) setTicketPagerBusy(false);
+      }
+    }
+
+    async function refresh(page = ticketPage) {
+      const result = await loadTicketPage(page);
       tiers = result.tiers;
       if (result.bookingUrl && bookingLink) bookingLink.href = result.bookingUrl;
+      if (result.bookingUrl && bookingAddress) {
+        bookingAddress.href = result.bookingUrl;
+        bookingAddress.textContent = bookingAddress.href;
+      }
       if (reviewList) {
         reviewList.innerHTML = result.reviews.length
           ? `<div class="ticket-tier-reviews"><strong>Payment review needed</strong><p>These payments arrived after their ticket holds expired. Contact the attendee before issuing a ticket.</p>
@@ -605,16 +724,14 @@
           : '';
       }
       render();
-      if (ticketList) {
-        ticketList.innerHTML = result.tickets.length
-          ? `<div class="issued-ticket-list">${result.tickets.map((ticket) => `
-            <div class="issued-ticket-row">
-              <span><strong>${esc(ticket.name)}</strong><small>${esc(ticket.tierName)} · ${ticket.source === 'TEST' ? 'Test (unpaid)' : ticket.source === 'COMPLIMENTARY' ? 'Complimentary' : 'Paid'} · ${esc(ticket.attendanceStatus)} · WhatsApp: ${esc(ticket.whatsappStatus || 'NOT_SENT')}</small></span>
-              <span class="text-end"><small>+${esc(ticket.phone)}</small>${ticket.ticketUrl ? `<a href="${esc(ticket.ticketUrl)}" target="_blank" rel="noopener noreferrer">Open ticket</a>` : '<small>Ticket unavailable</small>'}</span>
-            </div>`).join('')}</div>`
-          : '<p class="muted">No confirmed tickets yet.</p>';
-      }
     }
+
+    ticketPrev.addEventListener('click', () => {
+      loadTicketPage(ticketPage - 1).catch((error) => showError(ticketError, error.message));
+    });
+    ticketNext.addEventListener('click', () => {
+      loadTicketPage(ticketPage + 1).catch((error) => showError(ticketError, error.message));
+    });
 
     function updateTierType() {
       const custom = tierType.value === 'custom';
@@ -665,7 +782,7 @@
           complimentaryNotice.classList.remove('d-none');
           complimentaryForm.reset();
           complimentaryKey.value = newIdempotencyKey();
-          await refresh();
+          await refresh(1);
         } catch (error) {
           showError(complimentaryError, error.message);
         } finally {
@@ -901,18 +1018,24 @@
     const next = $('#salesNext');
     const pageInfo = $('#salesPageInfo');
     const errorBox = $('#salesError');
+    const attendeeModal = $('#attendeeDetailsModal');
     const money = (value) => `TSh ${Number(value).toLocaleString('en-US')}`;
+    const paymentLabels = { PAID: 'Paid', COMPLIMENTARY: 'Complimentary', TEST: 'Test (unpaid)' };
+    const attendeeDate = (value) => new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
     let page = 1;
     let timer = null;
     let filterBuilt = false;
+    let visibleAttendees = [];
+    const salesRequest = latestSearchRequest();
 
     async function load() {
+      clearTimeout(timer);
       showError(errorBox, '');
       const params = new URLSearchParams({ page });
       if (tierFilter.value) params.set('tierId', tierFilter.value);
       if (search.value.trim()) params.set('q', search.value.trim());
       try {
-        const { summary, tiers, attendees, total, pageSize } = await api(`/api/events/${eventId}/ticket-sales?${params}`);
+        const { summary, tiers, attendees, total, pageSize } = await salesRequest.get(`/api/events/${eventId}/ticket-sales?${params}`);
         summaryBox.innerHTML = [
           ['Money collected', money(summary.revenue), `${summary.paidTickets} paid ticket${summary.paidTickets === 1 ? '' : 's'}`],
           ['Tickets available', summary.available.toLocaleString('en-US'), `of ${summary.capacity.toLocaleString('en-US')} total capacity`],
@@ -925,28 +1048,31 @@
         if (summary.testTickets) insightBox.innerHTML += `<br><small class="muted">${summary.testTickets} test ticket(s) are excluded from money collected.</small>`;
         const maxPaid = Math.max(1, ...tiers.map((tier) => tier.paid));
         tierBox.innerHTML = tiers.length
-          ? `<div class="sales-tier-grid sales-tier-head"><span>Ticket type</span><span>Price</span><span>Sold</span><span>Available</span><span>Collected</span></div>${tiers.map((tier) => `
-            <div class="sales-tier-grid ${tier.id === summary.bestSellerId ? 'is-top' : ''}">
-              <span><b>${esc(tier.name)}</b>${tier.id === summary.bestSellerId ? ' <em class="sales-top-badge">Top seller</em>' : ''}${tier.active ? '' : ' <small class="muted">(off sale)</small>'}
+          ? `<div class="sales-records" role="table" aria-label="Ticket performance">
+            <div class="sales-tier-grid sales-tier-head" role="row"><span role="columnheader">Ticket type</span><span role="columnheader">Price</span><span role="columnheader">Issued</span><span role="columnheader">Available</span><span role="columnheader">Collected</span></div>${tiers.map((tier) => `
+            <div class="sales-tier-grid ${tier.id === summary.bestSellerId ? 'is-top' : ''}" role="row">
+              <span role="cell" data-label="Ticket type"><b>${esc(tier.name)}</b>${tier.id === summary.bestSellerId ? ' <em class="sales-top-badge">Top seller</em>' : ''}${tier.active ? '' : ' <small class="muted">(off sale)</small>'}
                 <i class="sales-bar"><i style="width:${Math.round((tier.paid / maxPaid) * 100)}%"></i></i></span>
-              <span>${money(tier.price)}</span>
-              <span>${tier.paid + tier.complimentary + tier.test} <small class="muted">/ ${tier.capacity} (${tier.soldPercent}%)</small></span>
-              <span>${tier.available}${tier.reserved ? ` <small class="muted">(${tier.reserved} held)</small>` : ''}</span>
-              <span><b>${money(tier.revenue)}</b></span>
-            </div>`).join('')}`
+              <span role="cell" data-label="Price">${money(tier.price)}</span>
+              <span role="cell" data-label="Issued">${tier.paid + tier.complimentary + tier.test} <small class="muted">/ ${tier.capacity} (${tier.soldPercent}%)</small></span>
+              <span role="cell" data-label="Available">${tier.available}${tier.reserved ? ` <small class="muted">(${tier.reserved} held)</small>` : ''}</span>
+              <span role="cell" data-label="Collected"><b>${money(tier.revenue)}</b></span>
+            </div>`).join('')}</div>`
           : '<p class="muted">Add a ticket price to start tracking sales.</p>';
         if (!filterBuilt) {
           tierFilter.innerHTML = '<option value="">All ticket types</option>' + tiers.map((tier) => `<option value="${esc(tier.id)}">${esc(tier.name)}</option>`).join('');
           filterBuilt = true;
         }
-        const label = { PAID: 'Paid', COMPLIMENTARY: 'Complimentary', TEST: 'Test (unpaid)' };
+        visibleAttendees = attendees;
         attendeeBox.innerHTML = attendees.length
-          ? `<div class="sales-attendee-list">${attendees.map((a) => `
-            <div class="sales-attendee-row">
-              <span><strong>${esc(a.name)}</strong><small>+${esc(a.phone)} · ${esc(a.reference)}</small></span>
-              <span>${esc(a.tierName)}<small>${esc(label[a.type] || a.type)}</small></span>
-              <span>${a.type === 'PAID' ? money(a.amount) : '—'}<small>${new Date(a.purchasedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small></span>
-              <span>${esc(a.attendanceStatus)}</span>
+          ? `<div class="sales-attendee-list sales-records" role="table" aria-label="Confirmed attendees">
+            <div class="sales-attendee-row sales-record-head" role="row"><span role="columnheader">Attendee</span><span role="columnheader">Ticket type</span><span class="sales-attendee-extra" role="columnheader">Amount &amp; date</span><span class="sales-attendee-extra" role="columnheader">Attendance</span><span class="sales-attendee-action" role="columnheader">Details</span></div>${attendees.map((a, index) => `
+            <div class="sales-attendee-row" role="row">
+              <span role="cell" data-label="Attendee"><strong>${esc(a.name)}</strong><small class="sales-attendee-extra">+${esc(a.phone)}</small><small class="sales-attendee-extra sales-reference">${esc(a.reference)}</small></span>
+              <span role="cell" data-label="Ticket type">${esc(a.tierName)}<small class="sales-attendee-extra">${esc(paymentLabels[a.type] || a.type)}</small></span>
+              <span class="sales-attendee-extra" role="cell" data-label="Amount &amp; date">${a.type === 'PAID' ? money(a.amount) : '—'}<small>${attendeeDate(a.purchasedAt)}</small></span>
+              <span class="sales-attendee-extra" role="cell" data-label="Attendance">${esc(a.attendanceStatus)}</span>
+              <span class="sales-attendee-action" role="cell"><button type="button" class="btn btn-sm btn-outline-primary" data-attendee-index="${index}" data-bs-toggle="modal" data-bs-target="#attendeeDetailsModal" aria-label="View details for ${esc(a.name)}">View</button></span>
             </div>`).join('')}</div>`
           : '<p class="muted">No attendees match.</p>';
         const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -954,13 +1080,45 @@
         prev.disabled = page <= 1;
         next.disabled = page >= pages;
       } catch (error) {
-        showError(errorBox, error.message);
+        if (error.name !== 'AbortError') showError(errorBox, error.message);
       }
     }
 
+    attendeeBox.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-attendee-index]');
+      if (!button) return;
+      const attendee = visibleAttendees[Number(button.dataset.attendeeIndex)];
+      if (!attendee) return;
+      const values = {
+        attendeeDetailName: attendee.name,
+        attendeeDetailTier: attendee.tierName,
+        attendeeDetailPhone: `+${attendee.phone}`,
+        attendeeDetailEmail: attendee.email || 'Not provided',
+        attendeeDetailWhatsApp: attendee.whatsappNumber ? `+${attendee.whatsappNumber}` : 'Not provided',
+        attendeeDetailDelivery: attendee.whatsappStatus || 'NOT_SENT',
+        attendeeDetailReference: attendee.reference,
+        attendeeDetailPaymentType: paymentLabels[attendee.type] || attendee.type,
+        attendeeDetailAmount: attendee.type === 'PAID' ? money(attendee.amount) : '—',
+        attendeeDetailDate: attendeeDate(attendee.purchasedAt),
+        attendeeDetailAttendance: attendee.attendanceStatus,
+      };
+      Object.entries(values).forEach(([id, value]) => { document.getElementById(id).textContent = value; });
+      const ticketLink = $('#attendeeDetailTicket');
+      ticketLink.classList.toggle('d-none', !attendee.ticketUrl);
+      if (attendee.ticketUrl) ticketLink.href = attendee.ticketUrl;
+      else ticketLink.removeAttribute('href');
+    });
+    attendeeModal.addEventListener('hide.bs.modal', () => {
+      if (attendeeModal.contains(document.activeElement)) document.activeElement.blur();
+    });
     $('#salesRefresh').addEventListener('click', load);
     tierFilter.addEventListener('change', () => { page = 1; load(); });
-    search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 300); });
+    search.addEventListener('input', () => {
+      salesRequest.cancel();
+      clearTimeout(timer);
+      page = 1;
+      timer = setTimeout(load, 300);
+    });
     prev.addEventListener('click', () => { page -= 1; load(); });
     next.addEventListener('click', () => { page += 1; load(); });
     load();
@@ -1017,6 +1175,7 @@
     }
 
     const state = { guests: [], busy: {}, page: 1, pages: 1, total: 0, filteredCount: 0, query: '', selected: new Set(), timer: null, searchTimer: null };
+    const guestRequest = latestSearchRequest();
 
     const rowsEl = $('#guestRows');
     const countEl = $('#guestCount');
@@ -1087,9 +1246,10 @@
 
     async function refresh() {
       clearTimeout(state.timer);
+      clearTimeout(state.searchTimer);
       try {
         const query = new URLSearchParams({ page: String(state.page), q: state.query });
-        const data = await api(`${base}/guests?${query}`);
+        const data = await guestRequest.get(`${base}/guests?${query}`);
         state.guests = data.guests;
         state.busy = data.busy;
         state.page = data.page;
@@ -1099,6 +1259,7 @@
         render();
         loadStats();
       } catch (e) {
+        if (e.name === 'AbortError') return;
         if (e.message !== 'Session expired.') toast(e.message, 'danger');
       }
       const active =
@@ -1109,10 +1270,12 @@
 
     /* ---- table interactions ---- */
     $('#guestSearch').addEventListener('input', (e) => {
+      guestRequest.cancel();
+      clearTimeout(state.timer);
       state.query = e.target.value;
       state.page = 1;
       clearTimeout(state.searchTimer);
-      state.searchTimer = setTimeout(refresh, 250);
+      state.searchTimer = setTimeout(refresh, 300);
     });
     pagerEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-page]');
@@ -1598,7 +1761,6 @@
       const view = {
         VALID: { cls: 'ok', icon: 'bi-check-circle-fill', title: 'VALID — ADMIT', ms: 3000 },
         ALREADY_SCANNED: { cls: 'warn', icon: 'bi-exclamation-triangle-fill', title: 'ALREADY SCANNED', ms: 0 },
-        WRONG_EVENT: { cls: 'bad', icon: 'bi-x-octagon-fill', title: 'WRONG EVENT', ms: 0 },
         INVALID: { cls: 'bad', icon: 'bi-x-octagon-fill', title: 'INVALID TICKET', ms: 0 },
         ERROR: { cls: 'bad', icon: 'bi-wifi-off', title: 'COULD NOT CHECK', ms: 0 },
       }[result.result] || { cls: 'bad', icon: 'bi-x-octagon-fill', title: 'ERROR', ms: 0 };
@@ -1746,6 +1908,29 @@
 
   /* ------------------------------------------------------------------ */
   document.addEventListener('DOMContentLoaded', () => {
+    const lockCountdown = $('#loginLockCountdown');
+    if (lockCountdown) {
+      const deadline = performance.now() + Number(lockCountdown.dataset.lockSeconds) * 1000;
+      const submit = $('#loginForm button[type="submit"]');
+      const updateCountdown = () => {
+        const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+        submit.disabled = remaining > 0;
+        lockCountdown.textContent = remaining
+          ? `Retry in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}.`
+          : 'You can try signing in again.';
+        if (!remaining) clearInterval(timer);
+      };
+      const timer = setInterval(updateCountdown, 1000);
+      updateCountdown();
+    }
+    $$('input[type="file"][accept="image/jpeg,image/png,image/webp"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const tooLarge = Array.from(input.files).some((file) => file.size > 1024 * 1024);
+        input.setCustomValidity(tooLarge ? 'Images must be 1 MB or smaller.' : '');
+        if (tooLarge) input.reportValidity();
+      });
+      input.form?.addEventListener('reset', () => input.setCustomValidity(''));
+    });
     initTicketDesignPickers();
     $$('[data-password-toggle]').forEach((toggle) => {
       toggle.addEventListener('click', () => {

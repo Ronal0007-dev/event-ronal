@@ -1,4 +1,5 @@
 extends layout
+include mixins/public-event-card.pug
 
 block content
   //- ---------------- Hero ----------------
@@ -27,6 +28,26 @@ block content
             div
               b VALID — ADMIT 2
               span Mama Zawadi &middot; Double card
+
+  hr.rule
+
+  section.section.discover-section#latest-events(aria-labelledby='latestEventsHeading')
+    .frame
+      .discover-section-head
+        div
+          span.section-kicker Out and about
+          h2#latestEventsHeading Latest events
+          p Find a screening, show, concert or race to be part of.
+        a.btn.btn-outline-primary(href='/discover') View all events #[i.bi.bi-arrow-right(aria-hidden='true')]
+      if latestEvents.length
+        .discover-strip(role='region' aria-label='Latest events' tabindex='0')
+          each event in latestEvents
+            +publicEventCard(event, true)
+      else
+        .discover-empty
+          i.bi.bi-calendar-event(aria-hidden='true')
+          h3 No public events yet
+          p New events will appear here as organisers publish them.
 
   hr.rule
 
@@ -63,14 +84,23 @@ block content
         div.section-title
           span.section-label 02 / Made for your moment
           h2 Celebrations and live events.
-        p Every design redraws itself in the colour you pick. These are samples; yours will carry your names and date.
+        p Explore sample invitations and tickets. Your designs will carry your own event details and colours.
     .strip(role='list')
-      each c in categories
+      each c in categories.filter(c => !['movie', 'sports-marathon', 'comedy-show', 'music-concert'].includes(c.key))
         a(href=isLoggedIn ? '/dashboard' : '/register' role='listitem' data-reveal)
           img(src=`/img/showcase/${c.key}.jpg?v=4` alt=`Sample ${c.label.toLowerCase()} invitation card` loading='lazy' width='600' height='833')
           span.cap
             b= c.label
             small= c.sw
+      each pair in [['music-concert', 'movie'], ['comedy-show', 'sports-marathon']]
+        .strip-ticket-stack(role='listitem' data-reveal)
+          each key in pair
+            - const c = categories.find(category => category.key === key)
+            a.strip-ticket-card(href=isLoggedIn ? '/dashboard' : '/register')
+              img(src=`/img/showcase/${c.key}-ticket.jpg` alt=`Sample ${c.label.toLowerCase()} ticket, not valid for entry` loading='lazy' width='1800' height='660')
+              span.cap
+                b= c.label
+                small= c.sw
 
   hr.rule
 
@@ -262,6 +292,20 @@ block content
             button.btn.btn-primary(type='submit')
               span(data-contact-submit-label) Send message
               span.spinner-border.spinner-border-sm.ms-2.d-none(role='status' aria-hidden='true')
+
+  #contactFeedback.modal.fade.contact-feedback-modal(tabindex='-1' aria-labelledby='contactFeedbackTitle' aria-describedby='contactFeedbackMessage' aria-hidden='true')
+    .modal-dialog.modal-dialog-centered
+      .modal-content.contact-feedback
+        button.contact-feedback-close(type='button' data-bs-dismiss='modal' aria-label='Close message')
+          i.bi.bi-x-lg(aria-hidden='true')
+        .contact-feedback-icon(aria-hidden='true')
+          i#contactFeedbackIcon.bi
+        p.contact-feedback-kicker Contact DigiFy
+        h2#contactFeedbackTitle
+        p#contactFeedbackMessage.contact-feedback-message
+        p.visually-hidden This message closes automatically after three seconds.
+        .contact-feedback-progress(aria-hidden='true')
+          span
 
   //- ---------------- Closing ----------------
   section.closing

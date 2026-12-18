@@ -24,6 +24,8 @@ block content
           p A clear overview of your organisers, their events and invitation activity.
         if deleted
           .alert.alert-success(role='status') Event and its generated files were deleted.
+        if unlocked
+          .alert.alert-success(role='status') Account unlocked. The user can sign in or reset their password.
 
       .admin-metrics(aria-label='Platform totals')
         .admin-metric
@@ -75,6 +77,12 @@ block content
                   i.bi.bi-clock-history(aria-hidden='true')
                   span Joined #[b= account.createdAt]
               .admin-user-details
+                if account.loginLocked
+                  .admin-detail
+                    span.admin-detail-icon: i.bi.bi-shield-lock(aria-hidden='true')
+                    .admin-detail-copy
+                      b Sign-in status
+                      strong= account.loginPermanentlyLocked ? 'Locked — administrator action required' : 'Temporary lock / retry pending'
                 .admin-detail
                   span.admin-detail-icon: i.bi.bi-shield-check(aria-hidden='true')
                   .admin-detail-copy
@@ -103,6 +111,11 @@ block content
                   .admin-detail-copy
                     b WhatsApp credits
                     strong(data-admin-whatsapp-credits)= account.whatsappCredits
+              if account.loginLocked
+                form.admin-unlock-form(method='post' action=`/admin/users/${account.id}/unlock`)
+                  input(type='hidden' name='token' value=adminActionToken)
+                  input(type='hidden' name='page' value=page)
+                  button.btn.btn-sm.btn-outline-primary(type='submit') Unlock account
               .admin-grant-panel
                 .admin-package-history
                   b Packages received

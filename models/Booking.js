@@ -35,6 +35,8 @@ const Booking = sequelize.define(
     tableName: 'bookings',
     indexes: [
       { fields: ['eventId', 'createdAt'] },
+      { name: 'bookings_event_status_customer_search', fields: ['eventId', 'status', 'customerName'] },
+      { name: 'bookings_event_status_phone_search', fields: ['eventId', 'status', 'phoneNumber'] },
       { fields: ['ticketTierId', 'status', 'expiresAt'] },
       { fields: ['guestId'] },
     ],

@@ -12,6 +12,8 @@ require('dotenv').config();
 const { DataTypes } = require('sequelize');
 const { sequelize } = require('../models');
 const { seedTemplates } = require('./seedTemplates');
+const { migrateEmailConfirmation } = require('./migrateEmailConfirmation');
+const { migrateLoginLockout } = require('./migrateLoginLockout');
 
 const MODEL_TABLES = [
   'admin_password_resets',
@@ -118,6 +120,11 @@ async function widenForeignKeyColumns() {
 async function migrate() {
   try {
     await sequelize.authenticate();
+    const tables = await sequelize.getQueryInterface().showAllTables();
+    if (tables.some((table) => (typeof table === 'string' ? table : table.tableName) === 'users')) {
+      await migrateEmailConfirmation();
+      await migrateLoginLockout();
+    }
     await dropModelForeignKeys();
     await widenPrimaryKeys();
     await widenForeignKeyColumns();

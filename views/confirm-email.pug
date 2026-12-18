@@ -1,0 +1,39 @@
+extends layout
+
+block content
+  .frame
+    .auth-split
+      .auth-aside
+        span.eyebrow.ember Account confirmation
+        h1 Your account, #[em your password.]
+        p Confirm your email and choose a password only you know.
+      .auth-panel
+        if success
+          h2 Email confirmed
+          .alert.alert-success(role='status') Your account is ready. Sign in with the password you just chose.
+          if warning
+            .alert.alert-warning(role='alert')= warning
+          a.btn.btn-primary.btn-lg.w-100(href='/login') Sign in
+        else
+          h2 Confirm your account
+          if error
+            .alert.alert-danger(role='alert')= error
+          if token
+            p.sub Choose your account password. You may reuse the password you entered when registering.
+            form(method='post' action='/confirm-email' novalidate)
+              input(type='hidden' name='token' value=token)
+              .mb-4
+                label.form-label(for='password') Password
+                .password-input-wrap
+                  input#password.form-control(type='password' name='password' minlength='8' required autocomplete='new-password')
+                  button.password-toggle(type='button' aria-label='Show password' aria-pressed='false' data-password-toggle)
+                    i.bi.bi-eye(aria-hidden='true')
+              .mb-4
+                label.form-label(for='confirmPassword') Confirm password
+                .password-input-wrap
+                  input#confirmPassword.form-control(type='password' name='confirmPassword' minlength='8' required autocomplete='new-password')
+                  button.password-toggle(type='button' aria-label='Show password' aria-pressed='false' data-password-toggle)
+                    i.bi.bi-eye(aria-hidden='true')
+              button.btn.btn-primary.btn-lg.w-100(type='submit') Confirm account
+          else
+            a.btn.btn-primary.btn-lg.w-100(href='/resend-confirmation') Request a new link

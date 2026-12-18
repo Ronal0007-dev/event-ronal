@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const sharp = require('sharp');
 const { Op, fn, col } = require('sequelize');
 const { User, CardTemplate, Event, Guest } = require('../models');
-const { parseLocalEat, formatDateTime, formatEventYear, formatLocalEatInput } = require('../utils/format');
+const { parseLocalEat, formatDateTime, formatEventDayMonth, formatEventYear, formatLocalEatInput } = require('../utils/format');
 const { appUrl } = require('../services/cardGeneratorService');
 const { deleteEvent: removeEvent, removeCustomBackground } = require('../services/eventDeletionService');
 const { BY_KEY, CATEGORY_COLORS, SWATCHES, HEX_RE, renderDesign } = require('../services/templateDesigns');
@@ -17,6 +17,7 @@ const { packages } = require('../services/packageCatalog');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { invitedCounts } = require('../services/invitationStatsService');
 const { parseBookingDetails, formatBookingDetails } = require('../utils/bookingEventDetails');
+const { publicEventUrl } = require('../utils/publicEventUrl');
 const { startEventTicketJob, isTicketJobRunning, TICKET_DESIGNS } = require('../services/ticketGeneratorService');
 const {
   defaultTypographySettings,
@@ -55,6 +56,15 @@ function isHttpUrl(value) {
   }
 }
 
+async function validateEventCover(file) {
+  const image = sharp(file.path, { limitInputPixels: 40000000, failOn: 'error' });
+  const { format } = await image.metadata();
+  if (!['jpeg', 'png', 'webp'].includes(format) || `image/${format}` !== file.mimetype) {
+    throw new Error('Unsupported event cover format.');
+  }
+  await image.stats();
+}
+
 exports.dashboard = async (req, res) => {
   const [user, events] = await Promise.all([
     User.findByPk(req.session.userId),
@@ -81,9 +91,12 @@ exports.dashboard = async (req, res) => {
     if (countMap[r.eventId]) countMap[r.eventId].attended = Number(r.n);
   });
 
+  const accountEmailWarning = req.session?.accountEmailWarning || null;
+  if (req.session) delete req.session.accountEmailWarning;
   res.render('dashboard', {
     title: 'Dashboard',
     user,
+    accountEmailWarning,
     profileNotice:
       req.query.profile === 'updated'
         ? { type: 'success', message: 'Your profile has been updated.' }
@@ -106,6 +119,7 @@ exports.dashboard = async (req, res) => {
       when: formatDateTime(e.eventDate),
       venue: e.venue,
       venueAddress: e.venueAddress || '',
+      cover: e.publicBookingToken ? e.bookingDetails?.eventCover : null,
       total: countMap[e.id]?.total || 0,
       attended: countMap[e.id]?.attended || 0,
       invited: invited.get(Number(e.id)) || 0,
@@ -149,9 +163,19 @@ exports.createEvent = async (req, res) => {
   const body = req.body || {};
   const bgFile = req.files?.customBackground?.[0] || null;
   const logoUpload = req.files?.ticketLogo?.[0] || null;
+  const coverUpload = req.files?.eventCover?.[0] || null;
   const uploaded = bgFile ? `/uploads/${bgFile.filename}` : null;
+  const removeUploads = async () => {
+    await Promise.all([bgFile, logoUpload, coverUpload].filter(Boolean).map(async (file) => {
+      try {
+        await fs.unlink(file.path);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }));
+  };
   const fail = async (status, message) => {
-    await Promise.all([bgFile, logoUpload].filter(Boolean).map((file) => fs.unlink(file.path).catch(() => {})));
+    await removeUploads();
     return res.status(status).json({ ok: false, message });
   };
 
@@ -195,6 +219,7 @@ exports.createEvent = async (req, res) => {
     return fail(422, 'Choose a valid ticket design and colour.');
   }
   if (isBookingEvent && uploaded) return fail(422, 'Ticket events use a generated ticket design and do not accept invitation backgrounds.');
+  if (!isBookingEvent && coverUpload) return fail(422, 'Event covers are only available for ticket events.');
   if (familyDescriptionEn.length > 500 || familyDescriptionSw.length > 500) {
     return fail(422, 'Family invitation wording must be no longer than 500 characters in each language.');
   }
@@ -248,42 +273,58 @@ exports.createEvent = async (req, res) => {
       return fail(422, 'The event logo is not a valid image.');
     }
   }
+  if (coverUpload) {
+    try {
+      await validateEventCover(coverUpload);
+    } catch (error) {
+      return fail(422, 'The event cover must be a valid JPG, PNG or WebP image under 40 megapixels.');
+    }
+  }
 
-  const event = await Event.create({
-    userId: req.session.userId,
-    templateId: template ? template.id : null,
-    category,
-    publicBookingToken: ['movie', 'sports-marathon', 'comedy-show', 'music-concert'].includes(category)
-      ? crypto.randomBytes(32).toString('hex')
-      : null,
-    eventName,
-    description: isBookingEvent ? description || null : null,
-    bookingDetails: isBookingEvent ? { ...parsedBookingDetails.details, ticketDesign, ...(logoUpload ? { ticketLogo: `/uploads/${logoUpload.filename}` } : {}) } : null,
-    familyDescription: null,
-    familyDescriptionEn: familyDescriptionEn || null,
-    familyDescriptionSw: familyDescriptionSw || null,
-    brideName: brideName || null,
-    groomName: groomName || null,
-    graduateName: graduateName || null,
-    graduationYear: category === 'graduation' ? graduationYear : null,
-    graduationMessage: graduationMessage || null,
-    graduationClosing: graduationClosing || null,
-    hostFamily: hostFamily || null,
-    receptionDetails: receptionDetails || null,
-    rsvpDetails: rsvpDetails || null,
-    eventDate,
-    venue,
-    venueAddress: venueAddress || null,
-    mapsLink: mapsLink || null,
-    accentColor: isBookingEvent ? ticketColor : accentColor.toLowerCase(),
-    dressCodeColor1: !isBookingEvent && dressCodeEnabled ? dressCodeColor1 : null,
-    dressCodeColor2: !isBookingEvent && dressCodeEnabled ? dressCodeColor2 : null,
-    cardLanguage: isBookingEvent ? 'en' : cardLanguage,
-    roseCorners: !isBookingEvent && roseCorners,
-    typographySettings: isBookingEvent ? null : typography.settings,
-    customBackgroundUrl: isBookingEvent ? null : uploaded,
-    status: 'ACTIVE',
-  });
+  let event;
+  try {
+    event = await Event.create({
+      userId: req.session.userId,
+      templateId: template ? template.id : null,
+      category,
+      publicBookingToken: BOOKING_CATEGORIES.has(category) ? crypto.randomBytes(32).toString('hex') : null,
+      eventName,
+      description: isBookingEvent ? description || null : null,
+      bookingDetails: isBookingEvent ? {
+        ...parsedBookingDetails.details,
+        ticketDesign,
+        ...(logoUpload ? { ticketLogo: `/uploads/${logoUpload.filename}` } : {}),
+        ...(coverUpload ? { eventCover: `/uploads/${coverUpload.filename}` } : {}),
+      } : null,
+      familyDescription: null,
+      familyDescriptionEn: familyDescriptionEn || null,
+      familyDescriptionSw: familyDescriptionSw || null,
+      brideName: brideName || null,
+      groomName: groomName || null,
+      graduateName: graduateName || null,
+      graduationYear: category === 'graduation' ? graduationYear : null,
+      graduationMessage: graduationMessage || null,
+      graduationClosing: graduationClosing || null,
+      hostFamily: hostFamily || null,
+      receptionDetails: receptionDetails || null,
+      rsvpDetails: rsvpDetails || null,
+      eventDate,
+      venue,
+      venueAddress: venueAddress || null,
+      mapsLink: mapsLink || null,
+      accentColor: isBookingEvent ? ticketColor : accentColor.toLowerCase(),
+      dressCodeColor1: !isBookingEvent && dressCodeEnabled ? dressCodeColor1 : null,
+      dressCodeColor2: !isBookingEvent && dressCodeEnabled ? dressCodeColor2 : null,
+      cardLanguage: isBookingEvent ? 'en' : cardLanguage,
+      roseCorners: !isBookingEvent && roseCorners,
+      typographySettings: isBookingEvent ? null : typography.settings,
+      customBackgroundUrl: isBookingEvent ? null : uploaded,
+      status: 'ACTIVE',
+    });
+  } catch (error) {
+    await removeUploads();
+    throw error;
+  }
 
   res.status(201).json({ ok: true, eventId: event.id, redirect: `/events/${event.id}` });
 };
@@ -303,7 +344,7 @@ exports.showEvent = async (req, res) => {
         }),
   ]);
   if (!user) {
-    return res.status(404).render('error', { title: 'Not found', message: 'The event owner account could not be found.' });
+    return res.status(404).render('error', { errorStatus: 404, title: 'Not found', message: 'The event owner account could not be found.' });
   }
   res.render('event-details', {
     title: event.eventName,
@@ -336,6 +377,7 @@ exports.showEvent = async (req, res) => {
       rsvpDetails: event.rsvpDetails || '',
       category: event.category,
       bookingToken: event.publicBookingToken,
+      bookingUrl: event.publicBookingToken ? publicEventUrl(event) : null,
       meta: CATEGORY_META[event.category],
       when: formatDateTime(event.eventDate),
       eventDateInput: formatLocalEatInput(event.eventDate),
@@ -450,6 +492,7 @@ exports.updateEvent = async (req, res) => {
   const backgroundFile = req.files?.customBackground?.[0] || null;
   const logoFile = req.files?.personalLogo?.[0] || null;
   const ticketLogoFile = req.files?.ticketLogo?.[0] || null;
+  const coverFile = req.files?.eventCover?.[0] || null;
   const eventName = sanitizeText(body.eventName);
   const familyDescriptionEn = sanitizeText(body.familyDescriptionEn);
   const familyDescriptionSw = sanitizeText(body.familyDescriptionSw);
@@ -527,25 +570,44 @@ exports.updateEvent = async (req, res) => {
         return fail(422, 'The event logo is not a valid image.');
       }
     }
+    if (coverFile) {
+      try {
+        await validateEventCover(coverFile);
+      } catch (error) {
+        return fail(422, 'The event cover must be a valid JPG, PNG or WebP image under 40 megapixels.');
+      }
+    }
     const oldTicketLogo = req.event.bookingDetails?.ticketLogo || null;
     const removeTicketLogo = body.removeTicketLogo === true || body.removeTicketLogo === 'true';
     const ticketLogo = ticketLogoFile ? `/uploads/${ticketLogoFile.filename}` : removeTicketLogo ? null : oldTicketLogo;
-    await req.event.update({
-      eventName,
-      description: description || null,
-      bookingDetails: { ...parsedBookingDetails.details, ticketDesign, ...(ticketLogo ? { ticketLogo } : {}) },
-      accentColor: ticketColor,
-      eventDate,
-      venue,
-      venueAddress: venueAddress || null,
-      mapsLink: mapsLink || null,
-    });
+    const oldCover = req.event.bookingDetails?.eventCover || null;
+    const removeCover = body.removeEventCover === true || body.removeEventCover === 'true';
+    const eventCover = coverFile ? `/uploads/${coverFile.filename}` : removeCover ? null : oldCover;
+    try {
+      await req.event.update({
+        eventName,
+        description: description || null,
+        bookingDetails: { ...parsedBookingDetails.details, ticketDesign, ...(ticketLogo ? { ticketLogo } : {}), ...(eventCover ? { eventCover } : {}) },
+        accentColor: ticketColor,
+        eventDate,
+        venue,
+        venueAddress: venueAddress || null,
+        mapsLink: mapsLink || null,
+      });
+    } catch (error) {
+      await removeUploads();
+      throw error;
+    }
     if (oldTicketLogo && oldTicketLogo !== ticketLogo) {
       await removeCustomBackground(oldTicketLogo).catch((error) => console.error('[events] old ticket logo cleanup failed:', error.message));
+    }
+    if (oldCover && oldCover !== eventCover) {
+      await removeCustomBackground(oldCover).catch((error) => console.error('[events] old event cover cleanup failed:', error.message));
     }
     startEventTicketJob(req.event.id);
     return res.json({ ok: true, message: 'Event details updated. Issued tickets are being refreshed.' });
   }
+  if (coverFile) return fail(422, 'Event covers are only available for ticket events.');
   if (!['en', 'sw'].includes(cardLanguage)) {
     return fail(422, 'Choose English or Swahili for the invitation card.');
   }
@@ -762,11 +824,64 @@ exports.previewDesign = (req, res) => {
 };
 
 /** GET / — public landing page. */
-exports.landing = (req, res) => {
+function publicEventCard(event) {
+  return {
+    name: event.eventName,
+    category: CATEGORY_META[event.category].label,
+    categoryKey: event.category,
+    date: formatDateTime(event.eventDate),
+    dateBadge: formatEventDayMonth(event.eventDate),
+    dateTime: event.eventDate ? new Date(event.eventDate).toISOString() : null,
+    venue: event.venue,
+    address: event.venueAddress,
+    cover: event.bookingDetails?.eventCover || null,
+    url: publicEventUrl(event),
+  };
+}
+
+const publicEventWhere = () => ({
+  status: 'ACTIVE',
+  category: { [Op.in]: [...BOOKING_CATEGORIES] },
+  publicBookingToken: { [Op.ne]: null },
+});
+const publicEventAttributes = ['id', 'eventName', 'category', 'eventDate', 'venue', 'venueAddress', 'bookingDetails', 'publicBookingToken'];
+
+exports.landing = async (req, res) => {
+  const latest = await Event.findAll({
+    where: publicEventWhere(),
+    attributes: publicEventAttributes,
+    order: [['createdAt', 'DESC'], ['id', 'DESC']],
+    limit: 5,
+  });
   res.render('landing', {
     title: 'Digital invitations for every occasion',
     layoutMode: 'landing',
     categories: Object.entries(CATEGORY_META).map(([key, meta], i) => ({ key, index: String(i + 1).padStart(2, '0'), ...meta })),
     isLoggedIn: Boolean(req.session?.userId),
+    latestEvents: latest.map(publicEventCard),
+  });
+};
+
+exports.discover = async (req, res) => {
+  const filter = ['latest', 'upcoming', 'past'].includes(req.query.filter) ? req.query.filter : 'latest';
+  const requestedPage = Number(req.query.page);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
+  const pageSize = 12;
+  const where = publicEventWhere();
+  if (filter === 'upcoming') where.eventDate = { [Op.gte]: new Date() };
+  if (filter === 'past') where.eventDate = { [Op.lt]: new Date() };
+  const order = filter === 'latest' ? [['createdAt', 'DESC'], ['id', 'DESC']]
+    : [['eventDate', filter === 'upcoming' ? 'ASC' : 'DESC'], ['id', 'DESC']];
+  const result = await Event.findAndCountAll({
+    where, attributes: publicEventAttributes, order, limit: pageSize, offset: (page - 1) * pageSize,
+  });
+  const pages = Math.max(1, Math.ceil(result.count / pageSize));
+  if (page > pages) return res.redirect(`/discover?filter=${filter}&page=${pages}`);
+  res.render('discover', {
+    title: 'Discover events',
+    filter,
+    events: result.rows.map(publicEventCard),
+    page,
+    pages,
   });
 };

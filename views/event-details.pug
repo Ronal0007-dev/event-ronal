@@ -4,7 +4,9 @@ include mixins/ticket-design-controls.pug
 
 block content
   #eventPage.frame(data-event-id=event.id data-admin-mode=adminMode data-booking-event=event.bookingToken ? 'true' : 'false' data-sms-provider=smsProvider data-wa-provider=waProvider data-accent=event.accentColor)
-    header.event-head(style=`--accent:${event.accentColor}`)
+    header.event-head(class=event.bookingToken && event.bookingDetails.eventCover ? 'has-cover' : '' style=`--accent:${event.accentColor}`)
+      if event.bookingToken && event.bookingDetails.eventCover
+        img(src=event.bookingDetails.eventCover alt=`Cover for ${event.eventName}`)
       .lead-col
         if adminMode
           a.back-link(href='/admin') ← Admin console
@@ -45,8 +47,9 @@ block content
         else
           | Administrator access is enabled for this event. Sending invitations or thank-you messages uses the event owner’s credits.
 
-    if event.bookingToken
+    if event.bookingToken && (event.description || event.bookingDetailsRows.length)
       .booking-event-summary
+        span.section-kicker Event details
         if event.description
           p= event.description
         if event.bookingDetailsRows.length
@@ -83,29 +86,48 @@ block content
         | Thank checked-in guests 
         span#thankYouAttendeeCount.badge.text-bg-light.ms-1 0
       .grow
-        input#guestSearch.form-control(type='search' placeholder='Search by name or phone…' aria-label='Search guests by name or phone; searches from the beginning')
+        input#guestSearch.form-control(type='search' placeholder='Search from the start of name or phone…' aria-label='Search guests by name or phone; searches from the beginning')
 
     if event.bookingToken
       section.ticket-management(aria-labelledby='ticketManagementHeading')
         .ticket-management-heading
           div
-            span.section-kicker= event.category === 'sports-marathon' ? 'Race registration' : 'Ticket sales'
-            h2#ticketManagementHeading= event.category === 'sports-marathon' ? 'Manage race distances' : 'Manage ticket tiers'
-            p.muted= event.category === 'sports-marathon' ? 'Register each race distance runners can enter (5 km, 10 km, 21 km, 42 km or your own) with its own fee and number of places. Runners choose their distance when they register.' : 'Public tickets require payment. Event creators and administrators can issue capacity-limited complimentary tickets.'
-          a.btn.btn-outline-primary#publicBookingLink(href=`/book/${event.bookingToken}` target='_blank' rel='noopener noreferrer') Open public booking page
+            span.section-kicker Event workspace
+            h2#ticketManagementHeading Ticket dashboard
+            p.muted Track sales, manage registrations and keep your attendee records in one place.
+          a.btn.btn-outline-primary#publicBookingLink(href=event.bookingUrl target='_blank' rel='noopener noreferrer') Open public booking page
+        p.public-booking-address Public link: #[a#publicBookingAddress(href=event.bookingUrl target='_blank' rel='noopener noreferrer')= event.bookingUrl]
+        nav.ticket-workspace-nav(aria-label='Ticket dashboard sections')
+          a(href='#salesDashboard') Overview
+          a(href='#salesAttendeeSection') Attendees
+          a(href='#ticketOptionsSection')= event.category === 'sports-marathon' ? 'Race distances' : 'Ticket types'
+          a(href='#complimentarySection') Complimentary
+          a(href='#issuedTicketsSection') Issued tickets
         .alert.alert-danger.d-none#ticketTierError(role='alert')
         .sales-dashboard#salesDashboard
           .sales-dashboard-head
-            h3 Sales &amp; attendees
-            button.btn.btn-sm.btn-outline-primary#salesRefresh(type='button') Refresh
+            div
+              span.section-kicker Performance
+              h3 Sales overview
+              p.muted Confirmed sales and current availability.
+            button.btn.btn-sm.btn-outline-primary#salesRefresh(type='button') Refresh overview
           .alert.alert-danger.d-none#salesError(role='alert')
           #salesSummary.sales-summary
             p.muted Loading sales…
           #salesInsight.sales-insight
+          .ticket-section-heading
+            div
+              h3= event.category === 'sports-marathon' ? 'Performance by distance' : 'Performance by ticket type'
+              p.muted Compare ticket sales, availability and revenue.
           #salesTiers.sales-tier-table
-          .sales-attendees
+          .sales-attendees#salesAttendeeSection
+            .ticket-section-heading
+              div
+                span.section-kicker Registrations
+                h3 Attendee records
+                p.muted Search and filter confirmed attendees.
             .sales-attendees-filters
-              input.form-control#salesSearch(type='search' placeholder='Search attendee name or phone…' aria-label='Search attendees')
+              input.form-control#salesSearch(type='search' placeholder='Search from the start of name or phone…' aria-label='Search attendees by name or phone; searches from the beginning')
               select.form-select#salesTierFilter(aria-label='Filter by ticket type')
                 option(value='') All ticket types
             #salesAttendees
@@ -114,6 +136,11 @@ block content
               span#salesPageInfo.muted
               button.btn.btn-sm.btn-outline-secondary#salesNext(type='button') Next
         #bookingReviewList
+        .ticket-section-heading#ticketOptionsSection
+          div
+            span.section-kicker Manage inventory
+            h3= event.category === 'sports-marathon' ? 'Race distances' : 'Ticket types'
+            p.muted= event.category === 'sports-marathon' ? 'Set the registration fee and number of places for each distance.' : 'Update prices, capacity and availability for each ticket type.'
         #ticketTierList.ticket-tier-management-list
           p.muted Loading ticket tiers…
         form#ticketTierForm.ticket-tier-create-form
@@ -144,8 +171,9 @@ block content
               input#newTierCapacity.form-control(type='number' name='capacity' min='1' max='10000000' step='1' required)
             button.btn.btn-primary(type='submit')
               span.spinner-border.spinner-border-sm.me-2.d-none(aria-hidden='true')
-              | Add ticket price
-        .complimentary-ticket-panel
+              = event.category === 'sports-marathon' ? 'Add distance' : 'Add ticket price'
+        .complimentary-ticket-panel#complimentarySection
+          span.section-kicker Guest access
           h3 Issue a complimentary ticket
           p.muted This creates a confirmed ticket without a payment request and records the issuing account.
           .alert.alert-danger.d-none#compTicketError(role='alert')
@@ -168,10 +196,64 @@ block content
             button.btn.btn-outline-primary(type='submit')
               span.spinner-border.spinner-border-sm.me-2.d-none(aria-hidden='true')
               | Issue ticket
-        .issued-ticket-panel
+        .issued-ticket-panel#issuedTicketsSection
+          span.section-kicker Ticket access
           h3 Recently issued tickets
+          p.muted Open tickets and review their delivery status. Showing 10 tickets per page.
+          .alert.alert-danger.d-none#issuedTicketError(role='alert')
           #issuedTicketList
             p.muted Loading tickets…
+          nav.issued-ticket-pager#issuedTicketPager(aria-label='Issued ticket pages' hidden)
+            button.btn.btn-sm.btn-outline-secondary#issuedTicketPrev(type='button' disabled) Previous
+            span#issuedTicketPageInfo.muted(aria-live='polite')
+            button.btn.btn-sm.btn-outline-secondary#issuedTicketNext(type='button' disabled) Next
+
+      .modal.fade#attendeeDetailsModal(tabindex='-1' aria-labelledby='attendeeDetailsTitle' aria-hidden='true')
+        .modal-dialog.modal-dialog-centered.modal-dialog-scrollable
+          .modal-content
+            .modal-header
+              div
+                span.section-kicker Attendee record
+                h2.modal-title.h5#attendeeDetailsTitle Attendee details
+              button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
+            .modal-body
+              dl.attendee-detail-list
+                div
+                  dt Attendee name
+                  dd#attendeeDetailName
+                div
+                  dt Ticket type
+                  dd#attendeeDetailTier
+                div
+                  dt Phone
+                  dd#attendeeDetailPhone
+                div
+                  dt Email
+                  dd#attendeeDetailEmail
+                div
+                  dt WhatsApp number
+                  dd#attendeeDetailWhatsApp
+                div
+                  dt WhatsApp delivery
+                  dd#attendeeDetailDelivery
+                div
+                  dt Reference
+                  dd#attendeeDetailReference
+                div
+                  dt Payment type
+                  dd#attendeeDetailPaymentType
+                div
+                  dt Amount paid
+                  dd#attendeeDetailAmount
+                div
+                  dt Date
+                  dd#attendeeDetailDate
+                div
+                  dt Attendance
+                  dd#attendeeDetailAttendance
+            .modal-footer
+              a.btn.btn-primary.d-none#attendeeDetailTicket(target='_blank' rel='noopener noreferrer') Open ticket
+              button.btn.btn-outline-primary(type='button' data-bs-dismiss='modal') Close
 
     .guest-panel(class=event.bookingToken ? 'd-none' : '')
       .alert.alert-danger.d-none#cardGenerationError(role='alert')
@@ -217,6 +299,15 @@ block content
                 input#editEventName.form-control(type='text' name='eventName' maxlength='160' minlength='3' value=event.eventName required)
               if event.bookingToken
                 .booking-event-fields#bookingEventEditFields
+                  .mb-3
+                    label.form-label(for='editEventCover') Event cover (optional)
+                    input#editEventCover.form-control(type='file' name='eventCover' accept='image/jpeg,image/png,image/webp')
+                    .form-text Shown on the public events listing and booking page. JPG, PNG or WebP, up to 1 MB and 40 megapixels.
+                    if event.bookingDetails.eventCover
+                      img.event-cover-current(src=event.bookingDetails.eventCover alt='Current event cover')
+                      .form-check.mt-2
+                        input#removeEventCover.form-check-input(type='checkbox' name='removeEventCover' value='true')
+                        label.form-check-label(for='removeEventCover') Remove current cover
                   .mb-3
                     label.form-label(for='editEventDescription') About this event
                     textarea#editEventDescription.form-control(name='description' rows='4' maxlength='2000')= event.description
@@ -412,11 +503,11 @@ block content
                 .mb-3
                   label.form-label(for='editCustomBackground') Upload a photo or illustration
                   input#editCustomBackground.form-control(type='file' name='customBackground' accept='image/jpeg,image/png,image/webp')
-                  .form-text JPG, PNG or WebP · up to 8 MB. This replaces the selected template background.
+                  .form-text JPG, PNG or WebP · up to 1 MB. This replaces the selected template background.
                 .mb-2
                   label.form-label(for='editPersonalLogo') Add a personal logo
                   input#editPersonalLogo.form-control(type='file' name='personalLogo' accept='image/jpeg,image/png,image/webp')
-                  .form-text Your logo appears above the invitation text. Up to 8 MB.
+                  .form-text Your logo appears above the invitation text. JPG, PNG or WebP up to 1 MB.
                 if event.personalLogoUrl
                   .form-check.mt-2
                     input#removePersonalLogo.form-check-input(type='checkbox' name='removePersonalLogo' value='true')
@@ -511,7 +602,9 @@ block content
                 |  
                 a(href='/sample-guests.csv' download) Download a sample file
               .alert.alert-danger.d-none#bulkError
+              label.form-label(for='bulkFile') Guest list file
               input#bulkFile.form-control(type='file' name='file' accept='.csv,.xlsx' required)
+              .form-text CSV or XLSX, up to 5 MB.
               #bulkReport.mt-3.small.d-none
             .modal-footer
               button.btn.btn-light(type='button' data-bs-dismiss='modal') Close

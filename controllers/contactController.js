@@ -21,7 +21,7 @@ exports.submit = async (req, res) => {
   const result = validateContactInput(req.body);
   if (result.error) return res.status(422).json({ ok: false, message: result.error });
   if (!getSmtpConfig()) {
-    return res.status(503).json({ ok: false, message: 'Contact email is not configured yet. Please try again later.' });
+    return res.status(503).json({ ok: false, message: 'We could not send your message right now. Please try again later.' });
   }
 
   try {

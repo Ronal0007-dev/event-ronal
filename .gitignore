@@ -4,6 +4,7 @@ node_modules/
 public/uploads/*
 public/generated-cards/*
 !public/uploads/.gitkeep
+!public/uploads/.htaccess
 !public/generated-cards/.gitkeep
 *.log
 scripts/seedAdmin.js

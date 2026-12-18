@@ -20,9 +20,12 @@ block content
           .alert.alert-success(role='status')= success
         if error
           .alert.alert-danger(role='alert')= error
+        if !adminMode && lockUntil
+          - const remainingLockSeconds = Math.ceil(Math.max(0, lockUntil - Date.now()) / 1000)
+          p#loginLockCountdown(role='timer' data-lock-seconds=remainingLockSeconds) Retry in #{remainingLockSeconds} seconds.
         if googleError
           .alert.alert-danger(role='alert')= googleError
-        form(method='post' action=adminMode ? '/admin/login' : '/login' novalidate)
+        form#loginForm(method='post' action=adminMode ? '/admin/login' : '/login' novalidate)
           .mb-4
             label.form-label(for='email')= adminMode ? 'Administrator email' : 'Email'
             input#email.form-control(type='email' name='email' value=email required autofocus autocomplete='email')
@@ -53,3 +56,4 @@ block content
             | No account yet? 
             a(href='/register') Sign up
           p.mt-2.mb-0: a(href='/forgot-password') Forgot your password?
+          p.mt-2.mb-0: a(href='/resend-confirmation') Resend confirmation email

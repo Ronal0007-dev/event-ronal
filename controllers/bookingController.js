@@ -7,6 +7,7 @@ const { normalizeTzPhone } = require('../utils/phone');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { formatDateTime } = require('../utils/format');
 const { formatBookingDetails } = require('../utils/bookingEventDetails');
+const { publicEventUrl, publicEventId } = require('../utils/publicEventUrl');
 const { generateBookingTicket, renderTicket, TICKET_DESIGNS } = require('../services/ticketGeneratorService');
 const { enqueueTicketMessage } = require('../services/messageQueueService');
 const {
@@ -167,12 +168,18 @@ exports.previewTicket = async (req, res) => {
 };
 
 exports.showPublicBooking = async (req, res) => {
+  const id = req.params.slug ? publicEventId(req.params.slug) : null;
+  if (req.params.slug && !id) {
+    return res.status(404).render('error', { errorStatus: 404, title: 'Event not found', message: 'This booking page is unavailable.' });
+  }
   const event = await Event.findOne({
-    where: { publicBookingToken: req.params.token, status: 'ACTIVE' },
+    where: id
+      ? { id, publicBookingToken: { [Op.ne]: null }, status: 'ACTIVE' }
+      : { publicBookingToken: req.params.token, status: 'ACTIVE' },
     include: [{ association: 'template' }],
   });
   if (!event || !BOOKING_CATEGORIES.has(event.category)) {
-    return res.status(404).render('error', { title: 'Event not found', message: 'This booking page is unavailable.' });
+    return res.status(404).render('error', { errorStatus: 404, title: 'Event not found', message: 'This booking page is unavailable.' });
   }
   await expireOutstandingHolds(event.id);
   const ticketTiers = await TicketTier.findAll({
@@ -191,6 +198,8 @@ exports.showPublicBooking = async (req, res) => {
       date: formatDateTime(event.eventDate),
       venue: event.venue,
       address: event.venueAddress,
+      cover: event.bookingDetails?.eventCover || null,
+      mapsLink: event.mapsLink || null,
       token: event.publicBookingToken,
       ticketDesign: event.bookingDetails?.ticketDesign || 'classic',
       ticketColor: event.accentColor,
@@ -202,7 +211,9 @@ exports.showPublicBooking = async (req, res) => {
 
 exports.listTiers = async (req, res) => {
   await expireOutstandingHolds(req.event.id);
-  const [tiers, reviews, tickets] = await Promise.all([
+  const requestedPage = Number(req.query?.ticketPage);
+  const pageSize = 10;
+  const [tiers, reviews, totalTickets] = await Promise.all([
     TicketTier.findAll({ where: { eventId: req.event.id }, order: [['id', 'ASC']] }),
     Booking.findAll({
       where: { eventId: req.event.id, status: 'REVIEW' },
@@ -210,13 +221,17 @@ exports.listTiers = async (req, res) => {
       order: [['createdAt', 'DESC']],
       limit: 50,
     }),
-    Booking.findAll({
-      where: { eventId: req.event.id, status: 'CONFIRMED' },
-      include: [{ association: 'guest' }],
-      order: [['createdAt', 'DESC']],
-      limit: 50,
-    }),
+    Booking.count({ where: { eventId: req.event.id, status: 'CONFIRMED' } }),
   ]);
+  const pages = Math.max(1, Math.ceil(totalTickets / pageSize));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, pages) : 1;
+  const tickets = await Booking.findAll({
+    where: { eventId: req.event.id, status: 'CONFIRMED' },
+    include: [{ association: 'guest' }],
+    order: [['createdAt', 'DESC'], ['id', 'DESC']],
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  });
   return res.json({
     ok: true,
     tiers: tiers.map(tierPayload),
@@ -239,7 +254,8 @@ exports.listTiers = async (req, res) => {
       ticketUrl: booking.guest?.qrToken ? `/c/${booking.guest.qrToken}` : null,
       createdAt: booking.createdAt,
     })),
-    bookingUrl: req.event.publicBookingToken ? `/book/${req.event.publicBookingToken}` : null,
+    ticketPagination: { page, pageSize, pages, total: totalTickets },
+    bookingUrl: req.event.publicBookingToken ? publicEventUrl(req.event) : null,
   });
 };
 
@@ -252,12 +268,12 @@ exports.salesOverview = async (req, res) => {
   const tierFilter = Number.isSafeInteger(Number(req.query.tierId)) && Number(req.query.tierId) > 0 ? Number(req.query.tierId) : null;
   const search = sanitizeText(req.query.q).slice(0, 80);
   const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
-  const pageSize = 25;
+  const pageSize = 20;
 
   const where = { eventId, status: 'CONFIRMED' };
   if (tierFilter) where.ticketTierId = tierFilter;
   if (search) {
-    const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+    const like = `${search.replace(/[\\%_]/g, '\\$&')}%`;
     where[Op.or] = [{ customerName: { [Op.like]: like } }, { phoneNumber: { [Op.like]: like } }];
   }
 
@@ -336,6 +352,10 @@ exports.salesOverview = async (req, res) => {
       reference: booking.reference,
       name: booking.customerName,
       phone: booking.phoneNumber,
+      email: booking.email,
+      whatsappNumber: booking.whatsappNumber,
+      whatsappStatus: booking.guest?.whatsappStatus || 'NOT_SENT',
+      ticketUrl: booking.guest?.qrToken ? `/c/${booking.guest.qrToken}` : null,
       tierName: booking.tierName,
       amount: Number(booking.amount),
       type: isTestBooking(booking) ? 'TEST' : booking.source === 'COMPLIMENTARY' ? 'COMPLIMENTARY' : 'PAID',
@@ -358,7 +378,7 @@ exports.createTier = async (req, res) => {
   if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 10000000) return res.status(422).json({ ok: false, message: 'Capacity must be between 1 and 10,000,000 tickets.' });
   try {
     const tier = await TicketTier.create({ eventId: req.event.id, name, price, capacity });
-    return res.status(201).json({ ok: true, tier: tierPayload(tier), bookingUrl: `/book/${req.event.publicBookingToken}` });
+    return res.status(201).json({ ok: true, tier: tierPayload(tier), bookingUrl: publicEventUrl(req.event) });
   } catch (error) {
     if (error.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ ok: false, message: 'A ticket tier with that name already exists.' });
     throw error;

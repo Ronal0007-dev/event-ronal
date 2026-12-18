@@ -2,7 +2,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { requireAuth, requireUserOrAdmin, loadAccessibleEvent } = require('../middleware/auth');
-const { backgroundUpload, guestListUpload } = require('../middleware/upload');
+const { backgroundUpload, storeImages, guestListUpload } = require('../middleware/upload');
 const events = require('../controllers/eventController');
 const guests = require('../controllers/guestController');
 const checkin = require('../controllers/checkinController');
@@ -23,11 +23,12 @@ const requireAdminApi = (req, res, next) => {
 
 // Templates & events
 router.get('/templates', requireAuth, events.listTemplates);
-router.post('/events', requireAuth, backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'ticketLogo', maxCount: 1 }]), events.createEvent);
+router.post('/events', requireAuth, backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'ticketLogo', maxCount: 1 }, { name: 'eventCover', maxCount: 1 }]), storeImages, events.createEvent);
 router.patch(
   '/events/:id',
   loadAccessibleEvent,
-  backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'personalLogo', maxCount: 1 }, { name: 'ticketLogo', maxCount: 1 }]),
+  backgroundUpload.fields([{ name: 'customBackground', maxCount: 1 }, { name: 'personalLogo', maxCount: 1 }, { name: 'ticketLogo', maxCount: 1 }, { name: 'eventCover', maxCount: 1 }]),
+  storeImages,
   events.updateEvent
 );
 router.delete('/events/:id', loadAccessibleEvent, events.deleteEvent);

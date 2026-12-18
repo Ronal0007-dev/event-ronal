@@ -9,9 +9,21 @@ http://localhost:3000/auth/google/callback
 https://your-domain/auth/google/callback
 ```
 
-Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` on the server. The sign-in and sign-up pages always show Google buttons; they are active only when both credentials are configured. The flow requests OpenID Connect profile and email scopes, uses a per-session random OAuth state, and requires Google's email to be verified. Existing password accounts with the same verified email can link their Google identity; account credits and event records are retained. The admin account directory displays each user's original sign-up method and most recent sign-in method.
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` on the server. The sign-in and sign-up pages always show Google buttons; they are active only when both credentials are configured. The flow requests OpenID Connect profile and email scopes, uses a per-session random OAuth state, and requires Google's email to be verified. Existing password accounts with the same verified email can link their Google identity; account credits and event records are retained. When linking an unconfirmed email registration, its unverified password and confirmation link are invalidated; the owner can set a password through password recovery. Confirmed new Google registrations notify the site owner, and each sign-in sends the user an email. The admin account directory displays each user's original sign-up method and most recent sign-in method.
 
 Administrators can request a password reset from `/admin/login`. The recovery flow uses the normal SMTP configuration, responds generically for unknown email addresses, stores only a hash of the single-use token, and expires links after 30 minutes. Administrator passwords must be at least 12 characters. The application creates the `admin_password_resets` table during startup synchronization or `npm run migrate`.
+
+## Account lockout and event access
+
+Only the event owner or an authenticated administrator can access an event's private management page, scanner, or event APIs. Public booking and ticket links remain public.
+
+Private `/api` requests are limited to 600 per minute per IP, with stricter existing limits for scans and payment initiation. Public booking-status requests are limited to 120 per minute per IP, and signed payment webhooks to 600 per minute per IP. Responses use HTTP 429 when a limit is reached. These application counters are per process and reset on restart; multi-worker deployments should also enforce shared limits at their reverse proxy. Configure the trusted proxy to replace client-supplied forwarding headers.
+
+Five consecutive incorrect passwords temporarily block sign-in for five minutes. Attempts during that period do not extend it. Afterward, a correct password or verified Google sign-in clears the failures; the next incorrect password permanently locks the account until an administrator selects **Unlock account** in the account directory. Both password and Google sign-in are blocked while a lock is active. Permanent lockout invalidates existing organiser sessions; unlocking does not restore them or change the password. Users can request a password reset separately.
+
+At each temporary or permanent lock, the application emails the verified account owner and `REGISTRATION_NOTIFICATION_EMAIL` (default `digify.event@gmail.com`). Configure SMTP as for account confirmation. Delivery failures are logged and shown on the lockout page; notifications are not retried automatically. Per-account lockout state is stored in the database, while the existing IP-based request limiter is separate.
+
+Before upgrading an existing database, back it up and stop all application workers. Run `node scripts/migrateLoginLockout.js`, then restart the workers. This targeted migration adds the lockout and session-version columns without changing existing account passwords or verification status. New databases receive these columns at startup. Do not run migrations against a shared or production database without approval and deployment checks.
 
 Signed-in users can update their full name and Tanzanian mobile number in the **Your profile** section of the dashboard. The phone number is optional; leaving it blank removes it from the account.
 

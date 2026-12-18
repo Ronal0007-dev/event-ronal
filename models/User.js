@@ -12,13 +12,24 @@ const User = sequelize.define(
     invitationContactName: { type: DataTypes.STRING(120), allowNull: true },
     invitationContactPhone: { type: DataTypes.STRING(15), allowNull: true },
     passwordHash: { type: DataTypes.STRING(100), allowNull: false },
+    emailVerified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    emailVerificationTokenHash: { type: DataTypes.STRING(64), allowNull: true },
+    emailVerificationExpiresAt: { type: DataTypes.DATE, allowNull: true },
+    registrationNoticePending: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    failedLoginCount: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
+    loginLockedUntil: { type: DataTypes.DATE, allowNull: true },
+    loginPermanentlyLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    authVersion: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
     googleId: { type: DataTypes.STRING(80), allowNull: true, unique: true },
     signupMethod: { type: DataTypes.ENUM('PASSWORD', 'GOOGLE'), allowNull: false, defaultValue: 'PASSWORD' },
     lastSignInMethod: { type: DataTypes.ENUM('PASSWORD', 'GOOGLE'), allowNull: false, defaultValue: 'PASSWORD' },
     smsCredits: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 2 },
     whatsappCredits: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 2 },
   },
-  { tableName: 'users' }
+  {
+    tableName: 'users',
+    indexes: [{ name: 'users_email_verification_token_hash_unique', unique: true, fields: ['emailVerificationTokenHash'] }],
+  }
 );
 
 module.exports = User;

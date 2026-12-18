@@ -4,6 +4,8 @@ include mixins/ticket-design-controls.pug
 
 block content
   .frame
+    if accountEmailWarning
+      .alert.alert-warning.mt-3(role='alert')= accountEmailWarning
     .page-head
       .page-intro
         span.eyebrow.ember Dashboard
@@ -124,6 +126,12 @@ block content
             each e in events
               li
                 a.event-list-main(href=`/events/${e.id}` aria-label=`Manage ${e.eventName}`)
+                  if e.isTicketEvent
+                    .dashboard-event-cover
+                      if e.cover
+                        img(src=e.cover alt='' loading='lazy')
+                      else
+                        i.bi.bi-ticket-perforated(aria-hidden='true')
                   span.t= e.eventName
                   .m
                     span.dot(style=`background:${e.meta.color}`)
@@ -201,6 +209,10 @@ block content
                   label.form-label(for='eventName') Event name
                   input#eventName.form-control(type='text' name='eventName' maxlength='160' placeholder="e.g. Juma & Neema's Wedding" required)
                 .event-booking-details.d-none#eventBookingDetails
+                  .event-field
+                    label.form-label(for='eventCover') Event cover #[span.text-muted (optional)]
+                    input#eventCover.form-control(type='file' name='eventCover' accept='image/jpeg,image/png,image/webp' disabled)
+                    .form-text Shown on the public events listing and booking page. JPG, PNG or WebP, up to 1 MB and 40 megapixels.
                   .event-field
                     label.form-label(for='eventDescription') About this event #[span.text-muted (optional)]
                     textarea#eventDescription.form-control(name='description' rows='3' maxlength='2000' placeholder='Share what attendees should know before booking.')
@@ -328,7 +340,7 @@ block content
                     label.form-label(for='dressCodeColor2') Dress-code colour 2
                     input#dressCodeColor2.form-control.form-control-color(type='color' name='dressCodeColor2' value='#375534')
                 .event-field#customArtworkField.invitation-only-field
-                  label.form-label(for='customBackground') Your own background #[span.text-muted (optional · JPG, PNG or WEBP, up to 8 MB)]
+                  label.form-label(for='customBackground') Your own background #[span.text-muted (optional · JPG, PNG or WEBP, up to 1 MB)]
                   input#customBackground.form-control(type='file' name='customBackground' accept='image/jpeg,image/png,image/webp')
                   .custom-preview.d-none.mt-3#customPreviewWrap
                     img#customPreview(alt='Custom background preview')

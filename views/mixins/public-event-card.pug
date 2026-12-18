@@ -1,0 +1,32 @@
+mixin publicEventCard(event, horizontal)
+  - const icons = { movie: 'bi-film', 'music-concert': 'bi-music-note-beamed', 'comedy-show': 'bi-mic', 'sports-marathon': 'bi-trophy' }
+  article.discover-card(class=horizontal ? 'discover-card-horizontal' : '')
+    a.discover-card-link(href=event.url)
+      .discover-card-cover
+        if event.cover
+          img(src=event.cover alt='' loading='lazy')
+        else
+          .discover-cover-placeholder(aria-hidden='true')
+            i.bi(class=icons[event.categoryKey] || 'bi-calendar-event')
+        if horizontal && event.dateBadge
+          time.discover-date-badge(datetime=event.dateTime)
+            span.visually-hidden= event.date
+            span(aria-hidden='true')
+              strong= event.dateBadge.day
+              small= event.dateBadge.month
+        unless horizontal
+          span.discover-card-category= event.category
+      .discover-card-body
+        unless horizontal
+          span.discover-card-date
+            i.bi.bi-calendar-event(aria-hidden='true')
+            = event.date
+        h3= event.name
+        p
+          i.bi.bi-geo-alt(aria-hidden='true')
+          span
+            = event.venue
+            if horizontal && event.address
+              | , #{event.address}
+        unless horizontal
+          span.discover-card-more View event #[i.bi.bi-arrow-right(aria-hidden='true')]

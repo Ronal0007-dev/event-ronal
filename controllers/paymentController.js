@@ -52,9 +52,16 @@ exports.listPurchases = async (req, res) => {
     where: { userId: req.session.userId },
     order: [['createdAt', 'DESC'], ['id', 'DESC']],
     limit: 10,
-    attributes: ['id', 'packageCode', 'packageName', 'amount', 'smsCredits', 'whatsappCredits', 'currency', 'status', 'source', 'reference', 'phone', 'createdAt', 'paidAt'],
+    attributes: ['packageName', 'amount', 'smsCredits', 'whatsappCredits', 'status', 'createdAt'],
   });
-  return res.json({ ok: true, purchases });
+  return res.json({ ok: true, purchases: purchases.map((purchase) => ({
+    packageName: purchase.packageName,
+    amount: purchase.amount,
+    smsCredits: purchase.smsCredits,
+    whatsappCredits: purchase.whatsappCredits,
+    status: purchase.status,
+    createdAt: purchase.createdAt,
+  })) });
 };
 
 exports.initiate = async (req, res) => {

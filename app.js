@@ -9,6 +9,8 @@ const helmet = require('helmet');
 const compression = require('compression');
 const morgan = require('morgan');
 const multer = require('multer');
+const rateLimit = require('express-rate-limit');
+const { ImageUploadError, UPLOAD_DIR } = require('./middleware/upload');
 
 const { sequelize } = require('./models');
 const { seedTemplates } = require('./scripts/seedTemplates');
@@ -78,12 +80,26 @@ app.use(compression());
 if (process.env.NODE_ENV !== 'test') {
   app.use(
     morgan(isProd ? 'combined' : 'dev', {
-      // Reset URLs carry bearer tokens and must not be written to access logs.
-      skip: (req) => req.path === '/reset-password',
+      // These URLs carry bearer tokens and must not be written to access logs.
+      skip: (req) => ['/reset-password', '/confirm-email'].includes(req.path.replace(/\/+$/, '').toLowerCase()),
     })
   );
 }
-app.post('/webhooks/splashpay', express.raw({ type: 'application/json', limit: '32kb' }), paymentController.handleWebhook);
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 600,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, message: 'Too many requests. Please wait a moment and try again.' },
+});
+app.post('/webhooks/splashpay', webhookLimiter, express.raw({ type: 'application/json', limit: '32kb' }), paymentController.handleWebhook);
+app.use('/api', rateLimit({
+  windowMs: 60 * 1000,
+  limit: 600,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, message: 'Too many requests. Please wait a moment and try again.' },
+}));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(express.json({ limit: '100kb' }));
 
@@ -104,6 +120,13 @@ app.use(
   })
 );
 
+app.use('/uploads', (req, res, next) => {
+  if (!/^\/[^/\\]+\.(?:jpe?g|png|webp)$/i.test(req.path)) return res.sendStatus(404);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  return next();
+}, express.static(UPLOAD_DIR, { maxAge: isProd ? '7d' : 0, index: false, dotfiles: 'ignore', fallthrough: false }));
+
 app.use(
   express.static(path.join(__dirname, 'public'), {
     maxAge: isProd ? '7d' : 0,
@@ -111,8 +134,6 @@ app.use(
     dotfiles: 'ignore',
   })
 );
-
-app.post('/webhooks/splashpay', express.raw({ type: 'application/json', limit: '32kb' }), paymentController.handleWebhook);
 
 // Template locals
 app.use((req, res, next) => {
@@ -127,26 +148,31 @@ app.use('/api', apiRoutes);
 app.use('/', webRoutes);
 
 app.use((req, res) => {
-  if (req.originalUrl.startsWith('/api/')) return res.status(404).json({ ok: false, message: 'Not found.' });
-  return res.status(404).render('error', { title: 'Not found', message: 'The page you are looking for does not exist.' });
+  if (req.path === '/api' || req.path.startsWith('/api/')) return res.status(404).json({ ok: false, message: 'Not found.' });
+  return res.status(404).render('error', { errorStatus: 404, title: 'Page not found', message: 'The page you are looking for may have moved or is no longer available.' });
 });
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  const isApi = req.originalUrl.startsWith('/api/');
+  const isApi = req.path === '/api' || req.path.startsWith('/api/');
+  if (err instanceof ImageUploadError) return res.status(422).json({ ok: false, message: err.message });
   if (err instanceof multer.MulterError) {
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'That file is too large.'
+        ? (req.originalUrl.includes('/guests/bulk') ? 'Guest lists must be 5 MB or smaller.' : 'Images must be 1 MB or smaller.')
         : err.code === 'LIMIT_UNEXPECTED_FILE'
         ? 'Unsupported file type. Use JPG/PNG/WEBP for images, or CSV/XLSX for guest lists.'
         : 'Upload failed.';
     return res.status(422).json({ ok: false, message });
   }
+  if (err.status === 404) {
+    if (isApi) return res.status(404).json({ ok: false, message: 'Not found.' });
+    return res.status(404).render('error', { errorStatus: 404, title: 'Page not found', message: 'The page you are looking for may have moved or is no longer available.' });
+  }
   console.error(err);
-  const message = isProd ? 'Something went wrong. Please try again.' : err.message;
+  const message = 'We are sorry something went wrong. Our administrator is working to put things right. Please try again later.';
   if (isApi) return res.status(500).json({ ok: false, message });
-  return res.status(500).render('error', { title: 'Server error', message });
+  return res.status(500).render('error', { title: 'We are sorry', message });
 });
 
 async function start() {

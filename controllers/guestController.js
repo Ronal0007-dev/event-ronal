@@ -445,10 +445,18 @@ exports.eventCredits = async (req, res) => {
 exports.deliveryLogs = async (req, res) => {
   const logs = await DeliveryLog.findAll({
     where: { eventId: req.event.id, ...(req.query.guestId ? { guestId: Number(req.query.guestId) } : {}) },
+    attributes: ['id', 'guestId', 'channel', 'status', 'sentAt', 'createdAt'],
     order: [['id', 'DESC']],
     limit: 100,
   });
-  res.json({ ok: true, logs });
+  res.json({ ok: true, logs: logs.map((log) => ({
+    id: log.id,
+    guestId: log.guestId,
+    channel: log.channel,
+    status: log.status,
+    sentAt: log.sentAt,
+    createdAt: log.createdAt,
+  })) });
 };
 
 /* ------------------------------ export ------------------------------ */

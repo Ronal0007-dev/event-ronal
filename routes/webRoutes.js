@@ -32,6 +32,15 @@ const passwordResetRequestLimiter = rateLimit({
       email: String(req.body.email || ''),
     }),
 });
+const confirmationResendLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).render('resend-confirmation', {
+    title: 'Resend confirmation', email: '', error: 'Too many requests. Please try again in an hour.', success: null,
+  }),
+});
 const passwordResetLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -95,20 +104,37 @@ const ticketPreviewLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
 });
+const bookingStatusLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, message: 'Too many requests. Please wait a moment and try again.' },
+});
 
 router.get('/', events.landing);
+router.get('/discover', events.discover);
 router.post('/contact', contactFormLimiter, contact.submit);
 router.get('/template-preview/:key', events.previewDesign);
 router.get('/ticket-preview/:design', ticketPreviewLimiter, bookings.previewTicket);
+router.get('/e/:slug', bookings.showPublicBooking);
 router.get('/book/:token', bookings.showPublicBooking);
 router.post('/book/:token/reservations', publicBookingLimiter, bookings.reserve);
-router.get('/booking/status/:reference', bookings.status);
+router.get('/booking/status/:reference', bookingStatusLimiter, bookings.status);
 
 // Auth
 router.get('/login', redirectIfAuthed, auth.showLogin);
 router.post('/login', authLimiter, auth.login);
 router.get('/register', redirectIfAuthed, auth.showRegister);
 router.post('/register', authLimiter, auth.register);
+router.get('/resend-confirmation', auth.showResendConfirmation);
+router.post('/resend-confirmation', confirmationResendLimiter, auth.resendConfirmation);
+router.use('/confirm-email', (_req, res, next) => {
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  next();
+});
+router.get('/confirm-email', authLimiter, auth.showConfirmEmail);
+router.post('/confirm-email', authLimiter, auth.confirmEmail);
 router.get('/auth/google', auth.startGoogleAuth);
 router.get('/auth/google/callback', auth.googleAuthCallback);
 router.get('/forgot-password', auth.showForgotPassword);
@@ -146,6 +172,7 @@ router.get('/admin/reset-password', (req, res, next) => {
 router.post('/admin/reset-password', adminPasswordResetLimiter, admin.resetPassword);
 router.post('/admin/logout', requireAdmin, admin.logout);
 router.get('/admin', requireAdmin, admin.dashboard);
+router.post('/admin/users/:userId/unlock', requireAdmin, admin.unlockUser);
 router.get('/admin/events/:eventId/manage', requireAdmin, loadAccessibleEvent, events.showEvent);
 router.get('/admin/events/:eventId/delete', requireAdmin, admin.confirmEventDeletion);
 router.post('/admin/events/:eventId/delete', requireAdmin, admin.deleteEvent);

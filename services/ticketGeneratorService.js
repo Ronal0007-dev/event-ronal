@@ -5,7 +5,7 @@ const sharp = require('sharp');
 const QRCode = require('qrcode');
 const { Op } = require('sequelize');
 const objectStorage = require('./objectStorageService');
-const { appUrl, deleteCardFile } = require('./cardGeneratorService');
+const { verificationUrl, deleteCardFile } = require('./cardGeneratorService');
 const { Booking, Event } = require('../models');
 const { WIDTH, HEIGHT, QR_SIZE, QR_POSITION, LOGO_BOX, TICKET_DESIGNS, ticketSvg } = require('./ticketDesignService');
 
@@ -56,7 +56,11 @@ async function eventLogoLayers(event, scale) {
 }
 
 async function renderTicket({ booking, guest, event, tier }, { format = 'jpeg', scale = 1 } = {}) {
-  const qrBuffer = await QRCode.toBuffer(booking.source === 'SAMPLE' ? 'SAMPLE TICKET - NOT VALID FOR ENTRY' : `/verify-checkin/`, {
+  const isSample = booking.source === 'SAMPLE';
+  if (!isSample && !/^(?:[0-9a-f]{48}|[0-9a-f-]{36})$/i.test(guest.qrToken || '')) {
+    throw new Error('Cannot generate a ticket without a valid attendee QR token.');
+  }
+  const qrBuffer = await QRCode.toBuffer(isSample ? 'SAMPLE TICKET - NOT VALID FOR ENTRY' : verificationUrl(guest.qrToken), {
     type: 'png',
     width: QR_SIZE * scale,
     margin: 1,
@@ -75,7 +79,7 @@ async function renderTicket({ booking, guest, event, tier }, { format = 'jpeg', 
 }
 function ticketFileName(booking, event) {
   const revision = new Date(event.updatedAt || event.createdAt || 0).getTime();
-  return `ticket-${event.id}-${booking.id}-${revision}-v3.jpg`;
+  return `ticket-${event.id}-${booking.id}-${revision}-v4.jpg`;
 }
 
 function isCurrentTicket(url, booking, event) {

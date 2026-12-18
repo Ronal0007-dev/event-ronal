@@ -3,6 +3,7 @@ const { Guest, Event, Booking } = require('../models');
 const { formatShortDateTime, formatDateTime } = require('../utils/format');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { resolveCardUrl } = require('../services/cardGeneratorService');
+const { generateBookingTicket, isCurrentTicket } = require('../services/ticketGeneratorService');
 const { formatBookingDetails } = require('../utils/bookingEventDetails');
 
 const TOKEN_RE = /^(?:[0-9a-fA-F]{48}|[0-9a-fA-F-]{36})$/;
@@ -39,19 +40,15 @@ exports.verify = async (req, res) => {
   const eventId = Number(req.body.eventId);
   const token = extractToken(req.body.token);
 
-  const event = Number.isInteger(eventId)
+  const event = Number.isSafeInteger(eventId) && eventId > 0
     ? await Event.findOne({ where: req.session?.adminAuthenticated ? { id: eventId } : { id: eventId, userId: req.session.userId } })
     : null;
   if (!event) return res.status(404).json({ ok: false, result: 'ERROR', message: 'Event not found.' });
 
   if (!token) return res.json({ ok: true, result: 'INVALID', message: 'Invalid ticket — this is not a ticket from this system.' });
 
-  const guest = await Guest.findOne({ where: { qrToken: token } });
-  if (!guest) return res.json({ ok: true, result: 'INVALID', message: 'Invalid ticket — no matching attendee.' });
-
-  if (guest.eventId !== event.id) {
-    return res.json({ ok: true, result: 'WRONG_EVENT', message: 'This ticket belongs to a different event.' });
-  }
+  const guest = await Guest.findOne({ where: { qrToken: token, eventId: event.id } });
+  if (!guest) return res.json({ ok: true, result: 'INVALID', message: 'This ticket is not valid for this event.' });
 
   const now = new Date();
   const [updated] = await Guest.update(
@@ -85,7 +82,7 @@ exports.verify = async (req, res) => {
 exports.undo = async (req, res) => {
   const eventId = Number(req.body.eventId);
   const token = extractToken(req.body.token);
-  const event = Number.isInteger(eventId)
+  const event = Number.isSafeInteger(eventId) && eventId > 0
     ? await Event.findOne({ where: req.session?.adminAuthenticated ? { id: eventId } : { id: eventId, userId: req.session.userId } })
     : null;
   if (!event || !token) return res.status(404).json({ ok: false, message: 'Not found.' });
@@ -127,11 +124,17 @@ exports.publicVerifyPage = async (req, res) => {
 exports.publicCardPage = async (req, res) => {
   const token = extractToken(req.params.token);
   const guest = token ? await Guest.findOne({ where: { qrToken: token }, include: [{ model: Event, as: 'event' }] }) : null;
-  if (!guest) return res.status(404).render('error', { title: 'Not found', layoutMode: 'bare', message: 'This ticket or invitation link is not valid.' });
+  if (!guest) return res.status(404).render('error', { errorStatus: 404, title: 'Not found', layoutMode: 'bare', message: 'This ticket or invitation link is not valid.' });
   const isTicket = Boolean(guest.event.publicBookingToken);
   const booking = isTicket
     ? await Booking.findOne({ where: { guestId: guest.id, status: 'CONFIRMED' } })
     : null;
+  if (booking && !isCurrentTicket(guest.generatedCardUrl, booking, guest.event)) {
+    if (!await generateBookingTicket(booking.id, guest.event.id)) {
+      throw new Error(`Could not regenerate ticket for booking ${booking.reference}.`);
+    }
+    await guest.reload();
+  }
   res.render('card', {
     title: `${isTicket ? 'Ticket' : 'Invitation'} · ${guest.event.eventName}`,
     layoutMode: 'bare',

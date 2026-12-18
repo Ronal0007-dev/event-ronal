@@ -4,6 +4,7 @@ html(lang='en')
     meta(charset='utf-8')
     meta(name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover')
     meta(name='theme-color' content='#f7f4ee')
+    meta(name='description' content='DigiFy - Your digital event management solution')
     title #{title} · Digify
     link(href='/vendor/bootstrap/bootstrap.min.css' rel='stylesheet')
     link(href='/vendor/bootstrap-icons/bootstrap-icons.min.css' rel='stylesheet')
@@ -22,6 +23,7 @@ html(lang='en')
             img.brand-logo(src='/img/showcase/digify-logo.svg' alt='DigiFy')
           if layoutMode === 'landing'
             ul.nav-links
+              li: a(href='#latest-events') Events
               li: a(href='#how') How it works
               li: a(href='#occasions') Occasions
               li: a(href='#packages') Packages

@@ -19,7 +19,7 @@ test('admin directory shows purchased and granted package types for each account
     Event.count = async () => 0;
     Guest.count = async () => 0;
     User.findAll = async () => [
-      { id: 1, fullName: 'First User', email: 'first@example.test', createdAt: new Date(), signupMethod: 'PASSWORD', lastSignInMethod: 'PASSWORD' },
+      { id: 1, fullName: 'First User', email: 'first@example.test', createdAt: new Date(), signupMethod: 'PASSWORD', lastSignInMethod: 'PASSWORD', loginPermanentlyLocked: true },
       { id: 2, fullName: 'Second User', email: 'second@example.test', createdAt: new Date(), signupMethod: 'PASSWORD', lastSignInMethod: 'PASSWORD' },
     ];
     Event.findAll = async () => [];
@@ -31,7 +31,7 @@ test('admin directory shows purchased and granted package types for each account
       ];
     };
     let data;
-    await admin.dashboard({ query: {} }, { render: (_view, values) => { data = values; } });
+    await admin.dashboard({ query: {}, session: { adminActionToken: 'a'.repeat(64) } }, { render: (_view, values) => { data = values; } });
     assert.deepEqual(purchaseQuery.where.status[Op.in], ['SUCCESS', 'GRANTED']);
     assert.deepEqual(purchaseQuery.where.userId[Op.in], [1, 2]);
     assert.deepEqual(data.users[0].purchasedPackages.map(({ name, status, count }) => ({ name, status, count })), [
@@ -43,6 +43,9 @@ test('admin directory shows purchased and granted package types for each account
     assert.match(html, /Standard<\/span> · Purchased ·<span data-package-count> 2<\/span>/);
     assert.match(html, /Tier 1<\/span> · Granted ·<span data-package-count> 1<\/span>/);
     assert.match(html, /No completed purchases or grants/);
+    assert.match(html, /action="\/admin\/users\/1\/unlock"/);
+    assert.match(html, /name="token" value="a{64}"/);
+    assert.match(html, /Locked — administrator action required/);
     assert.match(html, /<form method="post" action="\/admin\/logout"><button[^>]*aria-label="Sign out"[^>]*><i class="bi bi-box-arrow-right" aria-hidden="true"><\/i><\/button><\/form>/);
     assert.match(html, /<a class="btn btn-primary admin-view-website" href="\/">View website<\/a>/);
   } finally {

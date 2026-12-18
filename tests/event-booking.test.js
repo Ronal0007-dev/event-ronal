@@ -2,6 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs/promises');
+const { Op } = require('sequelize');
 const pug = require('pug');
 const CardTemplate = require('../models/CardTemplate');
 const Event = require('../models/Event');
@@ -13,11 +16,322 @@ const eventController = require('../controllers/eventController');
 const { initiateMobileMoneyPayment } = require('../services/splashPayService');
 const { parseBookingDetails, formatBookingDetails } = require('../utils/bookingEventDetails');
 const { renderTicket, ticketSvg } = require('../services/ticketGeneratorService');
+const { verificationUrl } = require('../services/cardGeneratorService');
 const sharp = require('sharp');
 const QRCode = require('qrcode');
 const checkinController = require('../controllers/checkinController');
 
 const bookingCategories = ['movie', 'sports-marathon', 'comedy-show', 'music-concert'];
+
+test('public event discovery limits the landing page and filters paginated events', async (t) => {
+  const sample = {
+    id: 1, eventName: 'Open Air Concert', category: 'music-concert', eventDate: new Date('2027-06-15T16:00:00Z'),
+    venue: 'City Hall', venueAddress: 'Dar es Salaam', bookingDetails: { eventCover: '/uploads/cover.jpg' }, publicBookingToken: 'public-token',
+  };
+  let landingQuery;
+  t.mock.method(Event, 'findAll', async (query) => { landingQuery = query; return [sample]; });
+  let landing;
+  await eventController.landing({ session: {} }, { render: (_view, values) => { landing = values; } });
+  assert.equal(landingQuery.limit, 5);
+  assert.equal(landingQuery.where.status, 'ACTIVE');
+  assert.deepEqual(landingQuery.where.category[Op.in], bookingCategories);
+  assert.equal(landingQuery.where.publicBookingToken[Op.ne], null);
+  const home = pug.renderFile(path.join(__dirname, '..', 'views', 'landing.pug'), landing);
+  assert.match(home, /href="\/e\/open-air-concert-1"/);
+  assert.match(home, /class="discover-strip" role="region" aria-label="Latest events" tabindex="0"/);
+  assert.match(home, /src="\/uploads\/cover.jpg"/);
+  assert.match(home, /class="discover-card discover-card-horizontal"/);
+  assert.match(home, /class="discover-date-badge"[^>]*>[\s\S]*?<strong>15<\/strong><small>Jun<\/small>/);
+  assert.match(home, /City Hall, Dar es Salaam/);
+  assert.match(home, /href="\/discover"/);
+
+  let query;
+  t.mock.method(Event, 'findAndCountAll', async (options) => { query = options; return { rows: [sample], count: 25 }; });
+  for (const [filter, operator, direction] of [['upcoming', Op.gte, 'ASC'], ['past', Op.lt, 'DESC']]) {
+    let locals;
+    await eventController.discover({ query: { filter, page: '2' } }, { render: (_view, values) => { locals = values; } });
+    assert.ok(query.where.eventDate[operator] instanceof Date);
+    assert.equal(query.order[0][1], direction);
+    assert.equal(query.offset, 12);
+    assert.equal(locals.pages, 3);
+    const html = pug.renderFile(path.join(__dirname, '..', 'views', 'discover.pug'), locals);
+    assert.match(html, /href="\/e\/open-air-concert-1"/);
+    assert.match(html, /filter=.*page=3/);
+  }
+  await eventController.discover({ query: {} }, { render: () => {} });
+  assert.equal(query.order[0][0], 'createdAt');
+  assert.equal(query.limit, 12);
+});
+
+test('landing event date badges use East Africa time and support events without covers', async (t) => {
+  const sample = {
+    id: 2, eventName: 'Midnight Film', category: 'movie', eventDate: new Date('2027-01-31T22:30:00Z'),
+    venue: 'Cinema', bookingDetails: {}, publicBookingToken: 'token',
+  };
+  t.mock.method(Event, 'findAll', async () => [sample]);
+  let locals;
+  await eventController.landing({ session: {} }, { render: (_view, values) => { locals = values; } });
+  const html = pug.renderFile(path.join(__dirname, '..', 'views', 'landing.pug'), locals);
+  assert.match(html, /class="discover-cover-placeholder"/);
+  assert.match(html, /class="discover-date-badge"[^>]*>[\s\S]*?<strong>1<\/strong><small>Feb<\/small>/);
+  assert.match(html, /Monday, 1 February 2027, 01:30/);
+});
+
+test('landing showcases ticket samples for ticketed event categories', async (t) => {
+  t.mock.method(Event, 'findAll', async () => []);
+  let locals;
+  await eventController.landing({ session: {} }, { render: (_view, values) => { locals = values; } });
+  const html = pug.renderFile(path.join(__dirname, '..', 'views', 'landing.pug'), locals);
+  for (const category of bookingCategories) {
+    assert.match(html, new RegExp(`<a class="strip-ticket-card"[^>]*><img src="/img/showcase/${category}-ticket\\.jpg"`));
+    assert.ok(!html.includes(`/img/showcase/${category}.jpg?v=4`));
+    const image = await sharp(path.join(__dirname, '..', 'public', 'img', 'showcase', `${category}-ticket.jpg`)).metadata();
+    assert.equal(image.width, 1800);
+    assert.equal(image.height, 660);
+  }
+  assert.match(html, /class="strip-ticket-stack"[^>]*>[\s\S]*?music-concert-ticket\.jpg[\s\S]*?movie-ticket\.jpg[\s\S]*?class="strip-ticket-stack"[^>]*>[\s\S]*?comedy-show-ticket\.jpg[\s\S]*?sports-marathon-ticket\.jpg/);
+  assert.doesNotMatch(html, /Tickets for every kind of event/);
+  assert.match(html, /\/img\/showcase\/birthday\.jpg\?v=4/);
+});
+
+test('ticket event cover uploads can be created, replaced and removed', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'event-cover-test-'));
+  const files = ['first.png', 'next.png', 'bad.png'].map((name) => path.join(dir, name));
+  t.after(async () => {
+    for (const file of files) {
+      try { await fs.unlink(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    await fs.rmdir(dir);
+  });
+  for (const file of files.slice(0, 2)) {
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: '#375534' } }).png().toFile(file);
+  }
+  await fs.writeFile(files[2], 'not an image');
+  let created;
+  t.mock.method(Event, 'create', async (values) => { created = values; return { id: 1 }; });
+  const file = (index) => ({ path: files[index], filename: `${path.basename(dir)}-${path.basename(files[index])}`, mimetype: 'image/png' });
+  const body = { category: 'movie', eventName: 'Film night', movieTitle: 'Film', eventDate: '2027-06-15T19:00', venue: 'City Hall' };
+  const response = () => ({ status(code) { this.code = code; return this; }, json(value) { this.body = value; return this; } });
+  const createRes = response();
+  await eventController.createEvent({ body, files: { eventCover: [file(0)] }, session: { userId: 1 } }, createRes);
+  assert.equal(createRes.code, 201);
+  assert.equal(created.bookingDetails.eventCover, `/uploads/${path.basename(dir)}-first.png`);
+  const invalidRes = response();
+  await eventController.createEvent({ body, files: { eventCover: [file(2)] }, session: { userId: 1 } }, invalidRes);
+  assert.equal(invalidRes.code, 422);
+  await assert.rejects(fs.stat(files[2]), { code: 'ENOENT' });
+
+  t.mock.method(MessageJob, 'count', async () => 0);
+  t.mock.method(Event, 'findByPk', async () => null);
+  const event = { id: 999, category: 'movie', accentColor: '#0f2a1d', bookingDetails: { movieTitle: 'Film', ticketLogo: '/uploads/logo.png' }, async update(values) { Object.assign(this, values); } };
+  await eventController.updateEvent({ event, body, files: { eventCover: [file(1)] } }, response());
+  assert.equal(event.bookingDetails.eventCover, `/uploads/${path.basename(dir)}-next.png`);
+  assert.equal(event.bookingDetails.ticketLogo, '/uploads/logo.png');
+  await new Promise((resolve) => setImmediate(resolve));
+  await eventController.updateEvent({ event, body }, response());
+  assert.equal(event.bookingDetails.eventCover, `/uploads/${path.basename(dir)}-next.png`);
+  await new Promise((resolve) => setImmediate(resolve));
+  await eventController.updateEvent({ event, body: { ...body, removeEventCover: 'true' } }, response());
+  assert.equal(event.bookingDetails.eventCover, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+});
+
+test('event creation accepts a cover and ticket logo together through the multipart route', async (t) => {
+  const express = require('express');
+  const app = express();
+  app.use((req, _res, next) => { req.session = { userId: 1 }; next(); });
+  app.use('/api', require('../routes/apiRoutes'));
+  app.use((error, _req, res, _next) => res.status(500).json({ message: error.message }));
+  let created;
+  t.mock.method(User, 'findByPk', async (id) => ({ id, authVersion: 0, loginPermanentlyLocked: false }));
+  t.mock.method(Event, 'create', async (values) => { created = values; return { id: 1 }; });
+  const server = await new Promise((resolve) => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    for (const url of [created?.bookingDetails?.eventCover, created?.bookingDetails?.ticketLogo].filter(Boolean)) {
+      await fs.unlink(path.join(__dirname, '..', 'public', 'uploads', path.basename(url)));
+    }
+  });
+  const image = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#375534' } }).png().toBuffer();
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ category: 'movie', eventName: 'Film night', movieTitle: 'Film', eventDate: '2027-06-15T19:00', venue: 'City Hall' })) form.append(key, value);
+  form.append('eventCover', new Blob([image], { type: 'image/png' }), 'cover.png');
+  form.append('ticketLogo', new Blob([image], { type: 'image/png' }), 'logo.png');
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/events`, { method: 'POST', body: form });
+  assert.equal(response.status, 201);
+  assert.match(created.bookingDetails.eventCover, /^\/uploads\/bg-[a-f0-9]+\.png$/);
+  assert.match(created.bookingDetails.ticketLogo, /^\/uploads\/bg-[a-f0-9]+\.png$/);
+});
+
+test('ticket event dashboards organize attendee records and ticket management', () => {
+  const textStyle = { font: 'editorial', size: 22, format: 'as-entered', weight: 'regular' };
+  for (const category of bookingCategories) {
+    const event = {
+      id: 1, eventName: 'Sample event', category, bookingToken: 'sample', bookingUrl: '/e/sample-event-1',
+      accentColor: '#375534', meta: { label: 'Event' }, when: 'June 2027', venue: 'Hall',
+      bookingDetails: { eventCover: '/uploads/event-cover.jpg' }, bookingDetailsRows: [],
+      typographySettings: { title: textStyle, eventName: textStyle, details: textStyle },
+    };
+    const html = pug.renderFile(path.join(__dirname, '..', 'views', 'event-details.pug'), {
+      title: event.eventName, event, adminMode: false, templates: [], swatches: [],
+      smsProvider: 'log', waProvider: 'log', currentUserId: 1,
+    });
+    assert.match(html, /<header class="event-head has-cover"[^>]*><img src="\/uploads\/event-cover\.jpg" alt="Cover for Sample event">/);
+    assert.match(html, /id="publicBookingAddress" href="\/e\/sample-event-1"/);
+    assert.match(html, /id="issuedTicketPager"[^>]*hidden/);
+    assert.match(html, /id="issuedTicketPrev"/);
+    assert.match(html, /id="issuedTicketNext"/);
+    for (const id of ['salesDashboard', 'salesAttendeeSection', 'ticketOptionsSection', 'complimentarySection', 'issuedTicketsSection']) {
+      assert.match(html, new RegExp(`id="${id}"`));
+      assert.match(html, new RegExp(`href="#${id}"`));
+    }
+    assert.match(html, /id="attendeeDetailsModal"[^>]*aria-labelledby="attendeeDetailsTitle"/);
+    for (const id of ['attendeeDetailName', 'attendeeDetailTier', 'attendeeDetailPhone', 'attendeeDetailEmail', 'attendeeDetailWhatsApp', 'attendeeDetailDelivery', 'attendeeDetailTicket', 'attendeeDetailReference', 'attendeeDetailPaymentType', 'attendeeDetailAmount', 'attendeeDetailDate', 'attendeeDetailAttendance']) {
+      assert.match(html, new RegExp(`id="${id}"`));
+    }
+    assert.match(html, category === 'sports-marathon' ? /Add a race distance/ : /Add a ticket price/);
+  }
+});
+
+test('ticket event details omit the cover when none is uploaded', () => {
+  const textStyle = { font: 'editorial', size: 22, format: 'as-entered', weight: 'regular' };
+  const event = {
+    id: 1, eventName: 'Sample event', category: 'movie', bookingToken: 'sample', bookingUrl: '/e/sample-event-1',
+    accentColor: '#375534', meta: { label: 'Event' }, when: 'June 2027', venue: 'Hall',
+    bookingDetails: {}, bookingDetailsRows: [],
+    typographySettings: { title: textStyle, eventName: textStyle, details: textStyle },
+  };
+  const html = pug.renderFile(path.join(__dirname, '..', 'views', 'event-details.pug'), {
+    title: event.eventName, event, adminMode: false, templates: [], swatches: [],
+    smsProvider: 'log', waProvider: 'log', currentUserId: 1,
+  });
+  assert.doesNotMatch(html, /class="event-head has-cover"/);
+});
+
+test('short public event links and legacy links open the same active booking page', async (t) => {
+  const express = require('express');
+  const { publicEventUrl } = require('../utils/publicEventUrl');
+  const event = {
+    id: 8, eventName: 'Café Concert', category: 'music-concert', status: 'ACTIVE',
+    eventDate: new Date('2027-06-15'), venue: 'Hall', publicBookingToken: 'legacy-token',
+    bookingDetails: {}, accentColor: '#375534',
+  };
+  assert.equal(publicEventUrl(event), '/e/cafe-concert-8');
+  assert.equal(publicEventUrl({ id: 9, eventName: '🎵' }), '/e/event-9');
+  assert.ok(publicEventUrl({ id: 10, eventName: 'a'.repeat(160) }).length < 60);
+  t.mock.method(Event, 'findOne', async ({ where }) => {
+    const matchesId = where.id === String(event.id);
+    const matchesToken = where.publicBookingToken === event.publicBookingToken;
+    return where.status === event.status && event.publicBookingToken && (matchesId || matchesToken) ? event : null;
+  });
+  t.mock.method(TicketTier, 'findAll', async () => []);
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    req.session = {};
+    res.render = (view, values) => res.json({ view, ...values });
+    next();
+  });
+  app.use(require('../routes/webRoutes'));
+  const server = await new Promise((resolve) => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const route of ['/e/cafe-concert-8', '/e/old-name-8', '/book/legacy-token']) {
+    const response = await fetch(base + route);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.event.name, event.eventName);
+    assert.equal(body.event.token, 'legacy-token');
+  }
+  for (const route of ['/e/concert-0', '/e/concert-18446744073709551616', '/e/concert-9', `/e/${'a'.repeat(70)}-8`]) {
+    assert.equal((await fetch(base + route)).status, 404);
+  }
+  const reservation = await fetch(base + '/book/legacy-token/reservations', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  });
+  assert.equal(reservation.status, 422);
+  event.status = 'CANCELLED';
+  assert.equal((await fetch(base + '/e/cafe-concert-8')).status, 404);
+  event.status = 'ACTIVE';
+  event.category = 'wedding';
+  assert.equal((await fetch(base + '/e/cafe-concert-8')).status, 404);
+  event.category = 'music-concert';
+  event.publicBookingToken = null;
+  assert.equal((await fetch(base + '/e/cafe-concert-8')).status, 404);
+});
+
+test('issued ticket QR codes identify the attendee and are accepted by the scanner', async (t) => {
+  const token = 'a'.repeat(48);
+  const original = QRCode.toBuffer;
+  let scanned;
+  t.mock.method(QRCode, 'toBuffer', async (content, options) => {
+    scanned = content;
+    return original(content, options);
+  });
+  const guest = { id: 8, eventId: 4, guestName: 'Attendee Example', qrToken: token, phoneNumber: '255712345678', cardType: 'Single' };
+  t.mock.method(Event, 'findOne', async () => ({ id: 4 }));
+  t.mock.method(Guest, 'findOne', async ({ where }) => where.qrToken === token ? guest : null);
+  t.mock.method(Guest, 'update', async () => [1]);
+  const input = {
+    booking: { id: 17, reference: 'BOOKING-TEST', source: 'SPLASHPAY', amount: 35000 },
+    guest,
+    event: { id: 4, eventName: 'Sample event', eventDate: new Date('2027-06-15T16:00:00Z'), venue: 'Hall', bookingDetails: {} },
+    tier: { name: 'Standard' },
+  };
+  for (const category of bookingCategories) {
+    input.event.category = category;
+    await renderTicket(input);
+    assert.equal(scanned, verificationUrl(token));
+    let response;
+    await checkinController.verify(
+      { body: { token: scanned, eventId: 4 }, session: { userId: 1 } },
+      { json(value) { response = value; return this; } },
+    );
+    assert.equal(response.result, 'VALID');
+  }
+  guest.qrToken = '';
+  await assert.rejects(renderTicket(input), /valid attendee QR token/);
+});
+
+test('opening an old ticket link regenerates the ticket before displaying it', async (t) => {
+  const fs = require('fs/promises');
+  const objectStorage = require('../services/objectStorageService');
+  const token = 'b'.repeat(48);
+  const event = {
+    id: 4, category: 'movie', publicBookingToken: 'public', eventName: 'Film',
+    eventDate: new Date('2027-06-15T16:00:00Z'), venue: 'Hall', bookingDetails: {},
+  };
+  const guest = {
+    id: 8, qrToken: token, guestName: 'Attendee', event,
+    generatedCardUrl: '/generated-tickets/ticket-4-17-0-v3.jpg',
+    async update(values) { Object.assign(this, values); },
+    async reload() {},
+  };
+  const booking = {
+    id: 17, eventId: 4, status: 'CONFIRMED', source: 'COMPLIMENTARY',
+    reference: 'BOOKING-TEST', tierName: 'Standard', event, guest, ticketTier: { id: 1 },
+  };
+  let written;
+  t.mock.method(Guest, 'findOne', async () => guest);
+  t.mock.method(Booking, 'findOne', async () => booking);
+  t.mock.method(Booking, 'findByPk', async () => booking);
+  t.mock.method(objectStorage, 'isEnabled', () => false);
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'writeFile', async (file, buffer) => { written = { file, buffer }; });
+  t.mock.method(fs, 'unlink', async () => {});
+  let result;
+  await checkinController.publicCardPage(
+    { params: { token } },
+    { render(view, locals) { result = { view, locals }; } },
+  );
+  assert.ok(written.buffer.length > 0);
+  assert.match(result.locals.cardUrl, /ticket-4-17-0-v4\.jpg$/);
+  assert.equal(result.view, 'card');
+});
 
 test('booking categories are valid Event and CardTemplate values', () => {
   for (const category of bookingCategories) {
@@ -39,6 +353,41 @@ test('ticket inventory and booking amounts use BIGINT columns', () => {
   assert.equal(Booking.rawAttributes.issuedByAdminId.type.key, 'BIGINT');
 });
 
+test('issued tickets are paginated by event, newest first, with ten per page', async (t) => {
+  const bookings = Array.from({ length: 23 }, (_, index) => ({
+    id: 23 - index, eventId: 9, status: 'CONFIRMED', reference: `BOOKING-${23 - index}`,
+    customerName: `Guest ${23 - index}`, phoneNumber: '255700000001', tierName: 'Standard',
+    source: 'SPLASHPAY', guest: { qrToken: 'a'.repeat(48), attendanceStatus: 'INVITED', whatsappStatus: 'SENT' },
+  }));
+  bookings.push({ id: 100, eventId: 10, status: 'CONFIRMED' }, { id: 101, eventId: 9, status: 'PENDING' });
+  t.mock.method(TicketTier, 'findAll', async () => []);
+  t.mock.method(Booking, 'count', async ({ where }) => bookings.filter((b) => b.eventId === where.eventId && b.status === where.status).length);
+  t.mock.method(Booking, 'findAll', async (query) => {
+    if (query.where.status === 'REVIEW') return [];
+    assert.deepEqual(query.order, [['createdAt', 'DESC'], ['id', 'DESC']]);
+    assert.equal(query.limit, 10);
+    return bookings.filter((b) => b.eventId === query.where.eventId && b.status === query.where.status)
+      .slice(query.offset, query.offset + query.limit);
+  });
+  const event = { id: 9, eventName: 'Concert', publicBookingToken: 'token' };
+  const run = async (ticketPage) => {
+    let result;
+    await bookingController.listTiers({ event, query: { ticketPage } }, { json: (body) => { result = body; } });
+    return result;
+  };
+  for (const [input, page, count, first] of [['1', 1, 10, 'BOOKING-23'], ['2', 2, 10, 'BOOKING-13'], ['999', 3, 3, 'BOOKING-3'], ['invalid', 1, 10, 'BOOKING-23']]) {
+    const result = await run(input);
+    assert.deepEqual(result.ticketPagination, { page, pageSize: 10, pages: 3, total: 23 });
+    assert.equal(result.tickets.length, count);
+    assert.equal(result.tickets[0].reference, first);
+    assert.equal(result.tickets[0].ticketUrl, `/c/${'a'.repeat(48)}`);
+  }
+  event.id = 11;
+  const empty = await run('2');
+  assert.deepEqual(empty.ticketPagination, { page: 1, pageSize: 10, pages: 1, total: 0 });
+  assert.deepEqual(empty.tickets, []);
+});
+
 test('ticket sales overview totals paid revenue per tier and names the best seller', async (t) => {
   const tiers = [
     { id: 1, name: 'Standard', price: 10000, capacity: 100, soldCount: 3, reservedCount: 0, active: true },
@@ -55,7 +404,15 @@ test('ticket sales overview totals paid revenue per tier and names the best sell
     { ticketTierId: 2, source: 'FREE', providerReference: 'LOCAL_TEST_PAYMENT', amount: 50000 },
   ]);
   t.mock.method(Booking, 'count', async () => 2);
-  t.mock.method(Booking, 'findAndCountAll', async () => ({ rows: [], count: 0 }));
+  t.mock.method(Booking, 'findAndCountAll', async () => ({
+    rows: [
+      { reference: 'BOOKING-1', customerName: 'Amina Example', phoneNumber: '255700000001', email: 'amina@example.test',
+        whatsappNumber: '255700000002', tierName: 'Standard', amount: 10000, source: 'SPLASHPAY',
+        guest: { qrToken: 'a'.repeat(48), whatsappStatus: 'SENT', attendanceStatus: 'ATTENDED' } },
+      { reference: 'BOOKING-2', customerName: 'Guest', phoneNumber: '255700000003', tierName: 'VIP', amount: 0, source: 'COMPLIMENTARY', guest: null },
+    ],
+    count: 2,
+  }));
   let body;
   await bookingController.salesOverview(
     { event: { id: 9, category: 'music-concert' }, query: {} },
@@ -68,6 +425,36 @@ test('ticket sales overview totals paid revenue per tier and names the best sell
   assert.equal(body.summary.bestSeller.name, 'Standard');
   assert.equal(body.summary.topRevenue.name, 'VIP');
   assert.equal(body.tiers.find((tier) => tier.name === 'VIP').revenue, 50000);
+  assert.equal(body.attendees[0].email, 'amina@example.test');
+  assert.equal(body.attendees[0].whatsappNumber, '255700000002');
+  assert.equal(body.attendees[0].whatsappStatus, 'SENT');
+  assert.equal(body.attendees[0].ticketUrl, `/c/${'a'.repeat(48)}`);
+  assert.equal(body.attendees[1].ticketUrl, null);
+});
+
+test('attendee search uses indexed prefixes and returns at most 20 results per page', async (t) => {
+  t.mock.method(TicketTier, 'findAll', async () => []);
+  t.mock.method(Booking, 'findAll', async () => []);
+  t.mock.method(Booking, 'count', async () => 0);
+  let query;
+  t.mock.method(Booking, 'findAndCountAll', async (options) => {
+    query = options;
+    return { rows: [], count: 40 };
+  });
+  let body;
+  await bookingController.salesOverview(
+    { event: { id: 9, category: 'movie' }, query: { q: 'Ami_%', page: '2' } },
+    { json(value) { body = value; return this; } },
+  );
+  assert.equal(query.limit, 20);
+  assert.equal(query.offset, 20);
+  assert.equal(body.pageSize, 20);
+  assert.deepEqual(query.where[Op.or], [
+    { customerName: { [Op.like]: 'Ami\\_\\%%' } },
+    { phoneNumber: { [Op.like]: 'Ami\\_\\%%' } },
+  ]);
+  assert.ok(Booking.options.indexes.some((index) => index.fields.join(',') === 'eventId,status,customerName'));
+  assert.ok(Booking.options.indexes.some((index) => index.fields.join(',') === 'eventId,status,phoneNumber'));
 });
 
 test('ticket events keep their type-specific information structured', () => {
@@ -212,7 +599,7 @@ test('public booking shows the selected ticket sample and colour', async (t) => 
   t.mock.method(Event, 'findOne', async () => ({
     id: 8, eventName: 'Concert', category: 'music-concert', eventDate: new Date('2027-06-15'),
     venue: 'Hall', publicBookingToken: 'token', accentColor: '#f4a261',
-    bookingDetails: { ticketDesign: 'spotlight', performers: 'The Band' },
+    bookingDetails: { ticketDesign: 'spotlight', performers: 'The Band', eventCover: '/uploads/cover.png' },
   }));
   t.mock.method(TicketTier, 'findAll', async () => []);
   let locals;
@@ -221,6 +608,43 @@ test('public booking shows the selected ticket sample and colour', async (t) => 
   });
   const html = pug.renderFile(path.join(__dirname, '..', 'views', 'public-booking.pug'), locals);
   assert.match(html, /\/ticket-preview\/spotlight\?color=%23f4a261/);
+  assert.match(html, /src="\/uploads\/cover.png"/);
+  assert.match(html, /class="public-event-hero"/);
+  assert.match(html, /class="frame public-event-hero-content"[\s\S]*?<h1>Concert<\/h1>/);
+  assert.match(html, /class="public-ticket-panel"/);
+});
+
+test('public event brief highlights the available details for each event category', () => {
+  const cases = [
+    ['movie', 'The screening', { movieTitle: 'The Great Film', language: 'English', rating: 'PG-13', runtime: '2h 10m' }],
+    ['sports-marathon', 'Race &amp; sport details', { distance: '21 km', route: 'Coastal Road', cutoffTime: '4 hours' }],
+    ['comedy-show', 'On the bill', { performers: 'A. Comedian', ageRestriction: '18+', showDuration: '90 minutes' }],
+    ['music-concert', 'The lineup', { performers: 'The Band', genre: 'Afro-pop', doorsOpen: '6:00 PM' }],
+  ];
+  const event = {
+    name: 'Sample event', category: 'Event', description: 'Join us for the event.',
+    date: 'Tomorrow', venue: 'Hall', address: '', token: 'token', tiers: [],
+  };
+  for (const [category, heading, details] of cases) {
+    const formatted = formatBookingDetails(category, details);
+    const html = pug.renderFile(path.join(__dirname, '..', 'views', 'public-booking.pug'), {
+      title: 'Tickets', event: { ...event, ticketCategory: category, details: formatted },
+    });
+    assert.match(html, new RegExp(`<h2 id="publicEventDetailsTitle">${heading}</h2>`));
+    assert.match(html, new RegExp(`<div class="public-event-detail is-featured"><dt>${formatted[0].label}</dt><dd>${formatted[0].value}</dd></div>`));
+    for (const { label, value } of formatted) {
+      assert.ok(html.includes(`<dt>${label}</dt><dd>${value}</dd>`));
+    }
+    assert.match(html, /Join us for the event\./);
+  }
+  const render = (values) => pug.renderFile(path.join(__dirname, '..', 'views', 'public-booking.pug'), {
+    title: 'Tickets', event: { ...event, ticketCategory: 'movie', ...values },
+  });
+  assert.doesNotMatch(render({ description: '', details: [] }), /public-event-brief/);
+  assert.match(render({ details: [] }), /class="public-event-brief"[^>]*>[\s\S]*Join us for the event/);
+  const partial = render({ description: '', details: formatBookingDetails('movie', { movieTitle: 'Film' }) });
+  assert.match(partial, /<dt>Film title<\/dt><dd>Film<\/dd>/);
+  assert.doesNotMatch(partial, /<dt>Language<\/dt>/);
 });
 
 test('booking webhook dispatch only matches generated ticket references', () => {
@@ -244,7 +668,7 @@ test('standard, VIP and custom ticket prices can be created and shown to attende
     tiers.push(tier);
     return tier;
   });
-  const event = { id: 8, category: 'music-concert', publicBookingToken: 'token' };
+  const event = { id: 8, eventName: 'Concert', category: 'music-concert', publicBookingToken: 'token' };
   for (const [name, price] of [['Standard', 10000], ['VIP', 25000], ['VIP I', 50000], ['VIP II', 75000]]) {
     let status;
     let result;
@@ -256,6 +680,7 @@ test('standard, VIP and custom ticket prices can be created and shown to attende
     assert.equal(status, 201);
     assert.equal(result.tier.name, name);
     assert.equal(result.tier.price, price);
+    assert.equal(result.bookingUrl, '/e/concert-8');
   }
   const html = pug.renderFile(path.join(__dirname, '..', 'views', 'public-booking.pug'), {
     title: 'Tickets',
@@ -265,6 +690,9 @@ test('standard, VIP and custom ticket prices can be created and shown to attende
       tiers: tiers.map((tier) => ({ ...tier, available: tier.capacity })),
     },
   });
+  assert.doesNotMatch(html, /class="public-event-hero"/);
+  assert.match(html, /<h1>Concert<\/h1>/);
+  assert.match(html, /id="publicBookingForm"/);
   for (const text of ['Standard', 'VIP I', 'VIP II', 'TSh 10,000', 'TSh 25,000', 'TSh 50,000', 'TSh 75,000']) {
     assert.ok(html.includes(text), `booking page should include ${text}`);
   }

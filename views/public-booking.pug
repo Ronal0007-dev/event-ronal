@@ -1,32 +1,58 @@
 extends layout
 
+mixin publicEventIdentity(event)
+  span.section-kicker= event.category
+  h1= event.name
+  p.public-booking-fact
+    span: i.bi.bi-calendar-event(aria-hidden='true')
+    = event.date
+  p.public-booking-fact
+    span: i.bi.bi-geo-alt(aria-hidden='true')
+    = event.venue
+    if event.address
+      |  · #{event.address}
+    if event.mapsLink
+      |  ·
+      a.ms-1(href=event.mapsLink target='_blank' rel='noopener noreferrer') View map
+
 block content
-  .frame.public-booking-page(data-booking-token=event.token)
-    header.public-booking-heading
-      span.section-kicker= event.category
-      h1= event.name
-      if testPayment
-        .alert.alert-warning(role='status') Local test mode: no payment will be collected. Test tickets use event capacity and may consume an organiser WhatsApp credit.
-      p.public-booking-fact
-        span: i.bi.bi-calendar-event(aria-hidden='true')
-        = event.date
-      p.public-booking-fact
-        span: i.bi.bi-geo-alt(aria-hidden='true')
-        = event.venue
-        if event.address
-          |  · #{event.address}
-      if event.description
-        p.public-booking-description= event.description
-      if event.details.length
-        dl.public-booking-details
-          each detail in event.details
-            div
-              dt= detail.label
-              dd= detail.value
+  if event.cover
+    .public-event-hero
+      .public-event-hero-image
+        img(src=event.cover alt=`Cover for ${event.name}`)
+      .frame.public-event-hero-content
+        a.back-link.public-booking-back(href='/discover') ← Explore events
+        +publicEventIdentity(event)
+  .frame.public-booking-page(class=event.cover ? 'has-cover' : '' data-booking-token=event.token)
+    unless event.cover
+      a.back-link.public-booking-back(href='/discover') ← Explore events
+    if !event.cover || testPayment
+      header.public-booking-heading
+        unless event.cover
+          +publicEventIdentity(event)
+        if testPayment
+          .alert.alert-warning(role='status') Local test mode: no payment will be collected. Test tickets use event capacity and may consume an organiser WhatsApp credit.
+    if event.description || event.details.length
+      - const detailHeadings = { movie: 'The screening', 'sports-marathon': 'Race & sport details', 'comedy-show': 'On the bill', 'music-concert': 'The lineup' }
+      - const detailIcons = { movie: 'bi-film', 'sports-marathon': 'bi-trophy', 'comedy-show': 'bi-mic', 'music-concert': 'bi-music-note-beamed' }
+      section.public-event-brief(class=event.details.length ? 'has-details' : '' aria-labelledby='publicEventDetailsTitle')
+        .public-event-brief-intro
+          span.public-event-brief-icon(aria-hidden='true'): i.bi(class=detailIcons[event.ticketCategory] || 'bi-calendar-event')
+          div
+            span.section-kicker Event information
+            h2#publicEventDetailsTitle= detailHeadings[event.ticketCategory] || 'Event details'
+            if event.description
+              p= event.description
+        if event.details.length
+          dl.public-event-detail-grid
+            each detail, index in event.details
+              div.public-event-detail(class=index === 0 ? 'is-featured' : '')
+                dt= detail.label
+                dd= detail.value
     .public-booking-layout
       section.public-ticket-panel(aria-labelledby='ticketOptionsTitle')
-        h2#ticketOptionsTitle= ticketCategory === 'sports-marathon' ? 'Choose your race distance' : 'Choose a ticket'
-        p.muted= ticketCategory === 'sports-marathon' ? 'Select the distance you will run. Each registration is for one runner.' : 'Each reservation is for one attendee. There is no seat selection.'
+        h2#ticketOptionsTitle= event.ticketCategory === 'sports-marathon' ? 'Choose your race distance' : 'Choose a ticket'
+        p.muted= event.ticketCategory === 'sports-marathon' ? 'Select the distance you will run. Each registration is for one runner.' : 'Each reservation is for one attendee. There is no seat selection.'
         if event.tiers.some((tier) => tier.available > 0)
           form#publicBookingForm(novalidate)
             .alert.alert-danger.d-none#publicBookingError(role='alert')

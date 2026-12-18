@@ -3,7 +3,21 @@ extends layout
 block content
   .frame
     .error-wrap
-      span.eyebrow.ember Something is off
-      h1.mt-3= title
-      p.muted.mb-4(style='max-width:30rem')= message
-      div: a.btn.btn-primary(href='/') Back to start
+      .error-card
+        if typeof errorStatus !== 'undefined' && errorStatus === 404
+          span.error-code(aria-label='Page not found') 404
+          span.eyebrow.ember LET'S GET YOU BACK
+          h1 We couldn't find that page.
+          p.error-message We're sorry. #{message}
+          p.error-help If something isn't working as it should, our administrator is here to help.
+        else
+          span.error-mark(aria-hidden='true')
+            i.bi.bi-exclamation-lg
+          span.eyebrow.ember WE'RE HERE TO HELP
+          h1= title
+          p.error-message= message
+        .error-actions
+          a.btn.btn-primary(href='/')
+            i.bi.bi-arrow-left(aria-hidden='true')
+            |  Back to home
+          a.error-discover(href='/discover') Explore events

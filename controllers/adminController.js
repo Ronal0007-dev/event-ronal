@@ -195,6 +195,7 @@ exports.logout = (req, res, next) => {
 };
 
 exports.dashboard = async (req, res) => {
+  if (req.session && !req.session.adminActionToken) req.session.adminActionToken = crypto.randomBytes(32).toString('hex');
   const parsedPage = Number.parseInt(req.query.page, 10);
   const requestedPage = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
   const [userCount, eventCount, guestCount, cardCount] = await Promise.all([
@@ -206,7 +207,7 @@ exports.dashboard = async (req, res) => {
   const pageCount = Math.max(1, Math.ceil(userCount / PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount);
   const users = await User.findAll({
-    attributes: ['id', 'fullName', 'email', 'phone', 'smsCredits', 'whatsappCredits', 'signupMethod', 'lastSignInMethod', 'createdAt'],
+    attributes: ['id', 'fullName', 'email', 'phone', 'smsCredits', 'whatsappCredits', 'signupMethod', 'lastSignInMethod', 'loginLockedUntil', 'loginPermanentlyLocked', 'createdAt'],
     order: [['createdAt', 'DESC'], ['id', 'DESC']],
     limit: PAGE_SIZE,
     offset: (page - 1) * PAGE_SIZE,
@@ -294,24 +295,50 @@ exports.dashboard = async (req, res) => {
       whatsappCredits: user.whatsappCredits,
       signupMethod: user.signupMethod,
       lastSignInMethod: user.lastSignInMethod,
+      loginLocked: Boolean(user.loginPermanentlyLocked || user.loginLockedUntil),
+      loginPermanentlyLocked: Boolean(user.loginPermanentlyLocked),
       createdAt: formatShortDateTime(user.createdAt),
       purchasedPackages: packagesByUser.get(Number(user.id)) || [],
       events: eventsByUser.get(Number(user.id)) || [],
     })),
     packages,
     deleted: req.query.deleted === '1',
+    unlocked: req.query.unlocked === '1',
+    adminActionToken: req.session?.adminActionToken || '',
   });
+};
+
+exports.unlockUser = async (req, res) => {
+  const expected = req.session?.adminActionToken;
+  const supplied = typeof req.body.token === 'string' ? req.body.token : '';
+  if (!/^[a-f0-9]{64}$/.test(expected || '') || !/^[a-f0-9]{64}$/.test(supplied) ||
+      !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+    return res.status(403).render('error', { title: 'Unable to continue', message: 'Your request could not be verified. Reload the admin page and try again.' });
+  }
+  const id = Number(req.params.userId);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return res.status(404).render('error', { errorStatus: 404, title: 'Not found', message: 'Account not found.' });
+  }
+  const found = await sequelize.transaction(async (transaction) => {
+    const user = await User.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user) return false;
+    await user.update({ failedLoginCount: 0, loginLockedUntil: null, loginPermanentlyLocked: false }, { transaction });
+    return true;
+  });
+  if (!found) return res.status(404).render('error', { errorStatus: 404, title: 'Not found', message: 'Account not found.' });
+  const page = Number.parseInt(req.body.page, 10);
+  return res.redirect(`/admin?page=${Number.isSafeInteger(page) && page > 0 ? page : 1}&unlocked=1`);
 };
 
 async function findEventForDeletion(req, res) {
   const id = Number(req.params.eventId);
   if (!Number.isInteger(id) || id < 1) {
-    res.status(404).render('error', { layoutMode: 'bare', title: 'Not found', message: 'That event could not be found.' });
+    res.status(404).render('error', { errorStatus: 404, layoutMode: 'bare', title: 'Not found', message: 'That event could not be found.' });
     return null;
   }
   const event = await Event.findByPk(id, { include: [{ model: User, attributes: ['id', 'fullName', 'email'] }] });
   if (!event) {
-    res.status(404).render('error', { layoutMode: 'bare', title: 'Not found', message: 'That event could not be found.' });
+    res.status(404).render('error', { errorStatus: 404, layoutMode: 'bare', title: 'Not found', message: 'That event could not be found.' });
     return null;
   }
   return event;

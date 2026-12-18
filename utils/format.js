@@ -18,6 +18,13 @@ function formatEventTime(date) {
   );
 }
 
+function formatEventDayMonth(date) {
+  if (!date) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' }).formatToParts(new Date(date));
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return { day: values.day, month: values.month };
+}
+
 function formatEventYear(date) {
   if (!date) return '';
   return new Intl.DateTimeFormat('en', { timeZone: TZ, year: 'numeric' }).format(new Date(date));
@@ -68,4 +75,4 @@ function formatLocalEatInput(date) {
   return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
 }
 
-module.exports = { formatEventDate, formatEventTime, formatEventYear, formatDateTime, formatShortDateTime, parseLocalEat, formatLocalEatInput };
+module.exports = { formatEventDate, formatEventTime, formatEventDayMonth, formatEventYear, formatDateTime, formatShortDateTime, parseLocalEat, formatLocalEatInput };

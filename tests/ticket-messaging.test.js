@@ -63,7 +63,7 @@ test('verified payment queues one ticket message, including on repeated webhooks
   t.mock.method(Event, 'findByPk', async () => event);
   t.mock.method(User, 'findByPk', async () => owner);
   t.mock.method(Guest, 'create', async (values) => {
-    const guest = { ...values, id: 3, generatedCardUrl: '/generated-tickets/ticket-8-1-0-v3.jpg',
+    const guest = { ...values, id: 3, generatedCardUrl: '/generated-tickets/ticket-8-1-0-v4.jpg',
       async update(changes) { Object.assign(this, changes); } };
     booking.guest = guest;
     return guest;
@@ -97,7 +97,7 @@ for (const accepted of [true, false]) {
     const event = { id: 8, userId: 5, eventName: 'Concert' };
     const guest = {
       id: 3, guestName: 'Guest', phoneNumber: '255712345678', qrToken: 'a'.repeat(48),
-      generatedCardUrl: '/generated-tickets/ticket-8-1-0-v3.jpg',
+      generatedCardUrl: '/generated-tickets/ticket-8-1-0-v4.jpg',
       async reload() {},
     };
     const booking = {
@@ -135,7 +135,7 @@ for (const accepted of [true, false]) {
     const payload = JSON.parse(request.body);
     assert.equal(payload.to, '+255755555555');
     assert.equal(payload.type, 'image');
-    assert.equal(payload.mediaUrl, 'https://tickets.example/generated-tickets/ticket-8-1-0-v3.jpg');
+    assert.equal(payload.mediaUrl, 'https://tickets.example/generated-tickets/ticket-8-1-0-v4.jpg');
     assert.match(payload.text, /https:\/\/tickets\.example\/c\/a{48}/);
     assert.equal(request.headers['Idempotency-Key'], 'event-invite-7');
     assert.equal(job.status, accepted ? 'COMPLETED' : 'FAILED');

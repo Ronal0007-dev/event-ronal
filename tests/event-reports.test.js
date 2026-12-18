@@ -120,6 +120,7 @@ test('PDF reports handle no guests, long names, unsupported characters and multi
 });
 
 test('report route authorizes owners and admins and denies other users', async (t) => {
+  t.mock.method(User, 'findByPk', async (id) => ({ id, authVersion: 0, loginPermanentlyLocked: false }));
   t.mock.method(Event, 'findOne', async ({ where }) =>
     where.id === event.id && (where.userId === event.userId || where.userId === undefined) ? event : null);
   t.mock.method(sequelize, 'query', async () => [{ eventId: event.id, count: '1' }]);

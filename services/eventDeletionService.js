@@ -19,6 +19,7 @@ async function deleteEvent(event) {
   await removeCustomBackground(event.customBackgroundUrl);
   await removeCustomBackground(event.personalLogoUrl);
   await removeCustomBackground(event.bookingDetails?.ticketLogo);
+  await removeCustomBackground(event.bookingDetails?.eventCover);
   await MessageJob.destroy({ where: { eventId: event.id } });
   await event.destroy();
 }
