@@ -4,14 +4,34 @@ const path = require('path');
 const fs = require('fs/promises');
 const sharp = require('sharp');
 const QRCode = require('qrcode');
-const { renderDesign, DESIGNS } = require('./templateDesigns');
-const { WEDDING_IMAGE_BY_KEY } = require('./weddingImageTemplates');
+const {
+  renderDesign,
+  DESIGNS
+} = require('./templateDesigns');
+const {
+  WEDDING_IMAGE_BY_KEY
+} = require('./weddingImageTemplates');
 const objectStorage = require('./objectStorageService');
-const { measureScriptText, scriptTextPath } = require('./scriptTypography');
-const { getTypographySettings } = require('../utils/eventTypography');
-const { formatEventYear } = require('../utils/format');
+const {
+  measureScriptText,
+  scriptTextPath
+} = require('./scriptTypography');
+const {
+  getTypographySettings
+} = require('../utils/eventTypography');
+const {
+  formatEventYear
+} = require('../utils/format');
 const CardDesign = require('../public/js/card-design');
-const { anniversaryDesign, babyShowerDesign, birthdayDesign, bridalShowerDesign, confirmationDesign, retirementDesign, valuesForEvent } = require('./canvasDesignService');
+const {
+  anniversaryDesign,
+  babyShowerDesign,
+  birthdayDesign,
+  bridalShowerDesign,
+  confirmationDesign,
+  retirementDesign,
+  valuesForEvent
+} = require('./canvasDesignService');
 const cardVersion = () => 'v32';
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -33,20 +53,62 @@ const FONT = "'DejaVu Sans', 'Segoe UI', Arial, Helvetica, sans-serif";
 const CARD_HONORIFICS = new Set(['Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs']);
 const guestDisplayName = (guest) => [CARD_HONORIFICS.has(guest.honorific) ? guest.honorific : '', String(guest.guestName || '').trim()].filter(Boolean).join(' ');
 const EVENT_TITLE_LABELS = {
-  birthday: { en: 'Birthday', sw: 'Siku ya Kuzaliwa' },
-  wedding: { en: 'Wedding', sw: 'Harusi' },
-  anniversary: { en: 'Anniversary', sw: 'Kumbukizi' },
-  engagement: { en: 'Engagement', sw: 'Uchumba' },
-  'baby-shower': { en: 'Baby Shower', sw: 'Baby Shower' },
-  'bridal-shower': { en: 'Bridal Shower', sw: 'Kitchen Party' },
-  'retirement-farewell': { en: 'Retirement & Farewell', sw: 'Kustaafu na Kuaga' },
-  graduation: { en: 'Graduation', sw: 'Mahafali' },
-  'send-off': { en: 'Send-off', sw: 'Send-off' },
-  confirmation: { en: 'Confirmation', sw: 'Kipaimara' },
-  movie: { en: 'Movie Screening', sw: 'Filamu' },
-  'sports-marathon': { en: 'Sports & Marathon', sw: 'Michezo na Marathoni' },
-  'comedy-show': { en: 'Comedy Show', sw: 'Kipindi cha Vichekesho' },
-  'music-concert': { en: 'Music Concert', sw: 'Tamasha la Muziki' },
+  birthday: {
+    en: 'Birthday',
+    sw: 'Siku ya Kuzaliwa'
+  },
+  wedding: {
+    en: 'Wedding',
+    sw: 'Harusi'
+  },
+  anniversary: {
+    en: 'Anniversary',
+    sw: 'Kumbukizi'
+  },
+  engagement: {
+    en: 'Engagement',
+    sw: 'Uchumba'
+  },
+  'baby-shower': {
+    en: 'Baby Shower',
+    sw: 'Baby Shower'
+  },
+  'bridal-shower': {
+    en: 'Bridal Shower',
+    sw: 'Kitchen Party'
+  },
+  'retirement-farewell': {
+    en: 'Retirement & Farewell',
+    sw: 'Kustaafu na Kuaga'
+  },
+  graduation: {
+    en: 'Graduation',
+    sw: 'Mahafali'
+  },
+  'send-off': {
+    en: 'Send-off',
+    sw: 'Send-off'
+  },
+  confirmation: {
+    en: 'Confirmation',
+    sw: 'Kipaimara'
+  },
+  movie: {
+    en: 'Movie Screening',
+    sw: 'Filamu'
+  },
+  'sports-marathon': {
+    en: 'Sports & Marathon',
+    sw: 'Michezo na Marathoni'
+  },
+  'comedy-show': {
+    en: 'Comedy Show',
+    sw: 'Kipindi cha Vichekesho'
+  },
+  'music-concert': {
+    en: 'Music Concert',
+    sw: 'Tamasha la Muziki'
+  },
 };
 
 function roseCorner(x, y, rotation = 0) {
@@ -147,11 +209,19 @@ function wrapTextToWidth(text, fontSize, maxWidth, measure = estimateTextWidth) 
   return lines;
 }
 
-function fitTextToWidth(text, maxWidth, { preferredSize, minSize, maxLines, font = 'editorial' }) {
+function fitTextToWidth(text, maxWidth, {
+  preferredSize,
+  minSize,
+  maxLines,
+  font = 'editorial'
+}) {
   const measure = font === 'script' ? measureScriptText : estimateTextWidth;
   for (let size = preferredSize; size >= minSize; size -= 2) {
     const lines = wrapTextToWidth(text, size, maxWidth, measure);
-    if (lines.length <= maxLines) return { lines, size };
+    if (lines.length <= maxLines) return {
+      lines,
+      size
+    };
   }
 
   const lines = wrapTextToWidth(text, minSize, maxWidth, measure).slice(0, maxLines);
@@ -161,7 +231,10 @@ function fitTextToWidth(text, maxWidth, { preferredSize, minSize, maxLines, font
     trimmedLine = Array.from(trimmedLine).slice(0, -1).join('');
   }
   if (lines.length) lines[lines.length - 1] = `${trimmedLine}…`;
-  return { lines, size: minSize };
+  return {
+    lines,
+    size: minSize
+  };
 }
 
 function formatCardText(text, format) {
@@ -179,10 +252,13 @@ function typographyFontFamily(font) {
     editorial: "Georgia, 'DejaVu Serif', serif",
     modern: "'DejaVu Sans', Arial, sans-serif",
     classic: "'DejaVu Serif', Georgia, serif",
-  }[font] || FONT;
+  } [font] || FONT;
 }
 
-function fitTypographyText(text, maxWidth, settings, { minSize, maxLines }) {
+function fitTypographyText(text, maxWidth, settings, {
+  minSize,
+  maxLines
+}) {
   const formatted = formatCardText(text, settings.format);
   const safeWidth = settings.font === 'script' ? maxWidth : maxWidth * 0.9;
   return {
@@ -197,7 +273,15 @@ function fitTypographyText(text, maxWidth, settings, { minSize, maxLines }) {
   };
 }
 
-function typographyTextBlock(lines, x, y, { size, color, lineHeight, letterSpacing = 0, anchor = 'middle', font = 'editorial', weight = 'regular' }) {
+function typographyTextBlock(lines, x, y, {
+  size,
+  color,
+  lineHeight,
+  letterSpacing = 0,
+  anchor = 'middle',
+  font = 'editorial',
+  weight = 'regular'
+}) {
   if (font === 'script') {
     return lines.map((line, index) => scriptTextPath(line, {
       x,
@@ -221,12 +305,21 @@ function typographyTextBlock(lines, x, y, { size, color, lineHeight, letterSpaci
   });
 }
 
-function textBlock(lines, x, y, { size, weight = 'normal', color, lineHeight, letterSpacing = 0, anchor = 'middle', fontFamily = FONT, fontStyle = 'normal' }) {
+function textBlock(lines, x, y, {
+  size,
+  weight = 'normal',
+  color,
+  lineHeight,
+  letterSpacing = 0,
+  anchor = 'middle',
+  fontFamily = FONT,
+  fontStyle = 'normal'
+}) {
   return lines
     .map(
       (line, i) =>
-        `<text x="${x}" y="${y + i * (lineHeight || size * 1.25)}" font-family="${fontFamily}" font-size="${size}" ` +
-        `font-weight="${weight}" font-style="${fontStyle}" fill="${color}" text-anchor="${anchor}" letter-spacing="${letterSpacing}">${esc(line)}</text>`
+      `<text x="${x}" y="${y + i * (lineHeight || size * 1.25)}" font-family="${fontFamily}" font-size="${size}" ` +
+      `font-weight="${weight}" font-style="${fontStyle}" fill="${color}" text-anchor="${anchor}" letter-spacing="${letterSpacing}">${esc(line)}</text>`
     )
     .join('');
 }
@@ -241,15 +334,18 @@ function informationTriptych(event, accent, ink, top, centers = [190, 540, 890])
     month: 'long',
     year: 'numeric',
   }).formatToParts(new Date(event.eventDate));
-  const values = Object.fromEntries(dateParts.map(({ type, value }) => [type, value]));
+  const values = Object.fromEntries(dateParts.map(({
+    type,
+    value
+  }) => [type, value]));
   const day = values.day || '';
-  const ordinal = !swahili && /1$/.test(day) && !/11$/.test(day)
-    ? 'ST'
-    : !swahili && /2$/.test(day) && !/12$/.test(day)
-      ? 'ND'
-      : !swahili && /3$/.test(day) && !/13$/.test(day)
-        ? 'RD'
-        : !swahili ? 'TH' : '';
+  const ordinal = !swahili && /1$/.test(day) && !/11$/.test(day) ?
+    'ST' :
+    !swahili && /2$/.test(day) && !/12$/.test(day) ?
+    'ND' :
+    !swahili && /3$/.test(day) && !/13$/.test(day) ?
+    'RD' :
+    !swahili ? 'TH' : '';
   const dateLine = `${day}${ordinal} ${String(values.month || '').toUpperCase()}, ${values.year || ''}`;
   const weekday = String(values.weekday || '').toUpperCase();
   const time = new Intl.DateTimeFormat('en-US', {
@@ -278,11 +374,11 @@ function informationTriptych(event, accent, ink, top, centers = [190, 540, 890])
   const icon = (kind, x) => {
     const cx = x;
     const cy = top + 23;
-    const glyph = kind === 'date'
-      ? `<rect x="${cx - 9}" y="${cy - 9}" width="18" height="18" rx="2"/><path d="M${cx - 9} ${cy - 3}h18M${cx - 5} ${cy - 12}v6m10-6v6M${cx - 5} ${cy + 1}h3m3 0h3m-9 5h3m3 0h3"/>`
-      : kind === 'time'
-        ? `<circle cx="${cx}" cy="${cy}" r="10"/><path d="M${cx} ${cy - 6}v7l5 3"/>`
-        : `<path d="M${cx} ${cy + 11}s-9-9-9-16a9 9 0 1 1 18 0c0 7-9 16-9 16z"/><circle cx="${cx}" cy="${cy - 5}" r="3"/>`;
+    const glyph = kind === 'date' ?
+      `<rect x="${cx - 9}" y="${cy - 9}" width="18" height="18" rx="2"/><path d="M${cx - 9} ${cy - 3}h18M${cx - 5} ${cy - 12}v6m10-6v6M${cx - 5} ${cy + 1}h3m3 0h3m-9 5h3m3 0h3"/>` :
+      kind === 'time' ?
+      `<circle cx="${cx}" cy="${cy}" r="10"/><path d="M${cx} ${cy - 6}v7l5 3"/>` :
+      `<path d="M${cx} ${cy + 11}s-9-9-9-16a9 9 0 1 1 18 0c0 7-9 16-9 16z"/><circle cx="${cx}" cy="${cy - 5}" r="3"/>`;
     return `<circle cx="${cx}" cy="${cy}" r="21" fill="#f3e6e1"/>
       <g fill="none" stroke="${accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>`;
   };
@@ -294,15 +390,15 @@ function informationTriptych(event, accent, ink, top, centers = [190, 540, 890])
     lineHeight: venueLayout.size * 1.15,
     letterSpacing: .7,
   });
-  const addressValue = addressLayout.lines.length
-    ? typographyTextBlock(addressLayout.lines, centers[2], top + 124 + (venueLayout.lines.length - 1) * venueLayout.size * 1.15, {
-        size: addressLayout.size,
-        weight: detailsStyle.weight,
-        font: detailsStyle.font,
-        color: ink,
-        lineHeight: addressLayout.size * 1.15,
-      })
-    : '';
+  const addressValue = addressLayout.lines.length ?
+    typographyTextBlock(addressLayout.lines, centers[2], top + 124 + (venueLayout.lines.length - 1) * venueLayout.size * 1.15, {
+      size: addressLayout.size,
+      weight: detailsStyle.weight,
+      font: detailsStyle.font,
+      color: ink,
+      lineHeight: addressLayout.size * 1.15,
+    }) :
+    '';
   return `<g>
     ${separators.map((x) => `<path d="M${x} ${top - 2}v151" stroke="${accent}" stroke-opacity=".28" stroke-width="1"/>`).join('')}
     ${icon('date', centers[0])}
@@ -333,12 +429,24 @@ async function loadBackground(backgroundUrl, fallbackColor = '#f4f1ea') {
     if (backgroundUrl) {
       const file = resolvePublicPath(backgroundUrl);
       await fs.access(file);
-      return await sharp(file).rotate().resize(EXPORT_W, EXPORT_H, { fit: 'cover', position: 'centre' }).jpeg({ quality: 92 }).toBuffer();
+      return await sharp(file).rotate().resize(EXPORT_W, EXPORT_H, {
+        fit: 'cover',
+        position: 'centre'
+      }).jpeg({
+        quality: 92
+      }).toBuffer();
     }
   } catch (err) {
     console.warn(`[cards] background unavailable (${backgroundUrl}): ${err.message}`);
   }
-  return sharp({ create: { width: EXPORT_W, height: EXPORT_H, channels: 3, background: fallbackColor } })
+  return sharp({
+      create: {
+        width: EXPORT_W,
+        height: EXPORT_H,
+        channels: 3,
+        background: fallbackColor
+      }
+    })
     .jpeg()
     .toBuffer();
 }
@@ -347,8 +455,13 @@ async function loadWeddingImageBackground(imageFile) {
   const imagePath = path.join(PUBLIC_DIR, 'templates', imageFile);
   return sharp(imagePath)
     .rotate()
-    .resize(EXPORT_W, EXPORT_H, { fit: 'contain', background: '#fffefa' })
-    .jpeg({ quality: 92 })
+    .resize(EXPORT_W, EXPORT_H, {
+      fit: 'contain',
+      background: '#fffefa'
+    })
+    .jpeg({
+      quality: 92
+    })
     .toBuffer();
 }
 
@@ -356,12 +469,19 @@ async function loadPersonalLogo(logoUrl) {
   if (!logoUrl) return null;
   return sharp(resolvePublicPath(logoUrl))
     .rotate()
-    .resize(130 * CARD_EXPORT_SCALE, 100 * CARD_EXPORT_SCALE, { fit: 'contain' })
+    .resize(130 * CARD_EXPORT_SCALE, 100 * CARD_EXPORT_SCALE, {
+      fit: 'contain'
+    })
     .png()
     .toBuffer();
 }
 
-function buildWeddingOverlaySvg({ guest, event, layout, design }) {
+function buildWeddingOverlaySvg({
+  guest,
+  event,
+  layout,
+  design
+}) {
   const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') ? event.accentColor : '#7b273d';
   const typography = getTypographySettings(event);
   const style = design.weddingLayout;
@@ -408,11 +528,17 @@ function buildWeddingOverlaySvg({ guest, event, layout, design }) {
   const brideLayout = fitTypographyText(bride, scriptWidth, {
     ...typography.eventName,
     size: Math.max(20, Math.round(typography.eventName.size * 1.5)),
-  }, { minSize: 22, maxLines: 1 });
+  }, {
+    minSize: 22,
+    maxLines: 1
+  });
   const groomLayout = fitTypographyText(groom, scriptWidth, {
     ...typography.eventName,
     size: Math.max(20, Math.round(typography.eventName.size * 1.5)),
-  }, { minSize: 22, maxLines: 1 });
+  }, {
+    minSize: 22,
+    maxLines: 1
+  });
   const isEditorial = style === 'editorial';
   const isSage = style === 'sage';
   const hostY = isEditorial ? 190 : isSage ? 165 : 175;
@@ -449,27 +575,27 @@ function buildWeddingOverlaySvg({ guest, event, layout, design }) {
   })}${CardDesign.guestNameplate(guestDisplayName(guest), {
     x: centerX - (maxWidth - 40) / 2, y: guestY - 18, width: maxWidth - 40, height: 42, color: textColor,
   })}</g>`;
-  const admissionText = event.cardLanguage === 'sw'
-    ? guest.cardType === 'Double' ? 'KADI YA WATU 2' : 'KADI YA MTU 1'
-    : guest.cardType === 'Double' ? 'ADMITS 2 GUESTS' : 'ADMITS 1 GUEST';
+  const admissionText = event.cardLanguage === 'sw' ?
+    guest.cardType === 'Double' ? 'KADI YA WATU 2' : 'KADI YA MTU 1' :
+    guest.cardType === 'Double' ? 'ADMITS 2 GUESTS' : 'ADMITS 1 GUEST';
   const admissionY = guestY + 42;
 
   const informationBlock = informationTriptych(event, accent, textColor, informationY, informationCenters);
 
-  const reception = event.receptionDetails
-    ? `${textBlock([receptionLabel], centerX, receptionY - 17, { size: 15, weight: 'bold', color: accent, letterSpacing: 3 })}
+  const reception = event.receptionDetails ?
+    `${textBlock([receptionLabel], centerX, receptionY - 17, { size: 15, weight: 'bold', color: accent, letterSpacing: 3 })}
        ${(() => {
          const receptionLayout = fitTypographyText(event.receptionDetails, maxWidth - 60, typography.details, { minSize: 12, maxLines: 2 });
          return typographyTextBlock(receptionLayout.lines, centerX, receptionY + 13, { size: receptionLayout.size, font: receptionLayout.font, weight: receptionLayout.weight, color: textColor, lineHeight: receptionLayout.size * 1.25, letterSpacing: 1.3 });
-       })()}`
-    : '';
-  const rsvp = rsvpText
-    ? `${textBlock([event.cardLanguage === 'sw' ? 'TAFADHALI THIBITISHA' : 'KINDLY RSVP'], centerX, rsvpY, { size: 15, weight: 'bold', color: accent, letterSpacing: 3 })}
+       })()}` :
+    '';
+  const rsvp = rsvpText ?
+    `${textBlock([event.cardLanguage === 'sw' ? 'TAFADHALI THIBITISHA' : 'KINDLY RSVP'], centerX, rsvpY, { size: 15, weight: 'bold', color: accent, letterSpacing: 3 })}
        ${(() => {
          const rsvpLayout = fitTypographyText(rsvpText, maxWidth - 60, typography.details, { minSize: 12, maxLines: 2 });
          return typographyTextBlock(rsvpLayout.lines, centerX, rsvpY + 27, { size: rsvpLayout.size, font: rsvpLayout.font, weight: rsvpLayout.weight, color: textColor, lineHeight: rsvpLayout.size * 1.25, letterSpacing: .7 });
-       })()}`
-    : '';
+       })()}` :
+    '';
   const qrPanel = `<rect x="${qrX - 16}" y="${qrY - 16}" width="${QR_SIZE + 32}" height="${QR_SIZE + 32}" rx="5" fill="#fffdf8" stroke="url(#foilGold)" stroke-width="2"/>
     ${textBlock([event.cardLanguage === 'sw' ? 'WASILISHA KADI HII MLANGONI' : 'KINDLY PRESENT THIS CARD AT ENTRY'], entryLabelCenterX, Math.min(1450, qrY + QR_SIZE + 44), {
       size: 15,
@@ -477,16 +603,16 @@ function buildWeddingOverlaySvg({ guest, event, layout, design }) {
       color: textColor,
       letterSpacing: 2.4,
     })}`;
-  const topDecor = isEditorial
-    ? `<path d="M${centerX - 170} 130h120m40 0h120" stroke="url(#foilGold)" stroke-width="1.5"/>
-       <path d="M${centerX} 122l8 8-8 8-8-8z" fill="url(#foilGold)"/>`
-    : `<path d="M${centerX - 185} 116h130m110 0h130" stroke="url(#foilGold)" stroke-width="1.5"/>
+  const topDecor = isEditorial ?
+    `<path d="M${centerX - 170} 130h120m40 0h120" stroke="url(#foilGold)" stroke-width="1.5"/>
+       <path d="M${centerX} 122l8 8-8 8-8-8z" fill="url(#foilGold)"/>` :
+    `<path d="M${centerX - 185} 116h130m110 0h130" stroke="url(#foilGold)" stroke-width="1.5"/>
        <path d="M${centerX} 107l9 9-9 9-9-9z" fill="url(#foilGold)"/>`;
-  const coupleBlock = typography.eventName.font === 'script'
-    ? `${scriptName(formattedBride, brideY, brideSize)}
+  const coupleBlock = typography.eventName.font === 'script' ?
+    `${scriptName(formattedBride, brideY, brideSize)}
        ${textBlock(['&'], centerX, (brideY + groomY) / 2 + 11, { size: 29, color: accent, letterSpacing: 1 })}
-       ${scriptName(formattedGroom, groomY, groomSize)}`
-    : `${typographyTextBlock(brideLayout.lines, centerX, brideY, { size: brideLayout.size, font: brideLayout.font, weight: brideLayout.weight, color: textColor })}
+       ${scriptName(formattedGroom, groomY, groomSize)}` :
+    `${typographyTextBlock(brideLayout.lines, centerX, brideY, { size: brideLayout.size, font: brideLayout.font, weight: brideLayout.weight, color: textColor })}
        ${textBlock(['&'], centerX, (brideY + groomY) / 2 + 11, { size: 29, color: accent, letterSpacing: 1 })}
        ${typographyTextBlock(groomLayout.lines, centerX, groomY, { size: groomLayout.size, font: groomLayout.font, weight: groomLayout.weight, color: textColor })}`;
 
@@ -505,7 +631,11 @@ function buildWeddingOverlaySvg({ guest, event, layout, design }) {
   </svg>`;
 }
 
-function buildWeddingImageOverlaySvg({ guest, event, design }) {
+function buildWeddingImageOverlaySvg({
+  guest,
+  event,
+  design
+}) {
   const center = 540;
   const ink = '#715b35';
   const accent = '#9b7c42';
@@ -515,31 +645,76 @@ function buildWeddingImageOverlaySvg({ guest, event, design }) {
   const host = String(event.hostFamily || '').trim() || (sw ? 'PAMOJA NA FAMILIA ZAO' : 'TOGETHER WITH THEIR FAMILIES');
   const couple = [bride, groom].filter(Boolean);
   const layout = design.weddingImageLayout;
-  const mask = layout === 'rustic'
-    ? '<ellipse cx="540" cy="755" rx="360" ry="390" fill="#fffefa"/>'
-    : layout === 'column'
-      ? '<rect x="310" y="115" width="460" height="1345" rx="12" fill="#fffefa"/>'
-      : '<rect x="270" y="250" width="540" height="1180" rx="260" fill="#fffefa"/>';
-  const y = layout === 'rustic'
-    ? { host: 480, bride: 560, amp: 605, groom: 660, invite: 715, guest: 795, info: 860, rsvp: 1035 }
-    : layout === 'column'
-      ? { host: 250, bride: 390, amp: 440, groom: 510, invite: 600, guest: 735, info: 810, rsvp: 1050 }
-      : { host: 315, bride: 430, amp: 480, groom: 550, invite: 630, guest: 750, info: 835, rsvp: 1050 };
+  const mask = layout === 'rustic' ?
+    '<ellipse cx="540" cy="755" rx="360" ry="390" fill="#fffefa"/>' :
+    layout === 'column' ?
+    '<rect x="310" y="115" width="460" height="1345" rx="12" fill="#fffefa"/>' :
+    '<rect x="270" y="250" width="540" height="1180" rx="260" fill="#fffefa"/>';
+  const y = layout === 'rustic' ?
+    {
+      host: 480,
+      bride: 560,
+      amp: 605,
+      groom: 660,
+      invite: 715,
+      guest: 795,
+      info: 860,
+      rsvp: 1035
+    } :
+    layout === 'column' ?
+    {
+      host: 250,
+      bride: 390,
+      amp: 440,
+      groom: 510,
+      invite: 600,
+      guest: 735,
+      info: 810,
+      rsvp: 1050
+    } :
+    {
+      host: 315,
+      bride: 430,
+      amp: 480,
+      groom: 550,
+      invite: 630,
+      guest: 750,
+      info: 835,
+      rsvp: 1050
+    };
   const typography = getTypographySettings(event);
-  const hostLayout = fitTypographyText(host, 470, typography.details, { minSize: 10, maxLines: 2 });
-  const brideLayout = fitTypographyText(bride, 440, typography.eventName, { minSize: 20, maxLines: 1 });
-  const groomLayout = fitTypographyText(groom, 440, typography.eventName, { minSize: 20, maxLines: 1 });
-  const rsvpLayout = event.rsvpDetails
-    ? fitTypographyText(event.rsvpDetails, 460, typography.details, { minSize: 10, maxLines: 2 })
-    : null;
-  const coupleText = couple.length === 2
-    ? `${typographyTextBlock(brideLayout.lines, center, y.bride, { size: brideLayout.size, font: brideLayout.font, weight: brideLayout.weight, color: ink })}
+  const hostLayout = fitTypographyText(host, 470, typography.details, {
+    minSize: 10,
+    maxLines: 2
+  });
+  const brideLayout = fitTypographyText(bride, 440, typography.eventName, {
+    minSize: 20,
+    maxLines: 1
+  });
+  const groomLayout = fitTypographyText(groom, 440, typography.eventName, {
+    minSize: 20,
+    maxLines: 1
+  });
+  const rsvpLayout = event.rsvpDetails ?
+    fitTypographyText(event.rsvpDetails, 460, typography.details, {
+      minSize: 10,
+      maxLines: 2
+    }) :
+    null;
+  const coupleText = couple.length === 2 ?
+    `${typographyTextBlock(brideLayout.lines, center, y.bride, { size: brideLayout.size, font: brideLayout.font, weight: brideLayout.weight, color: ink })}
        ${textBlock(['&'], center, y.amp, { size: 26, color: accent })}
-       ${typographyTextBlock(groomLayout.lines, center, y.groom, { size: groomLayout.size, font: groomLayout.font, weight: groomLayout.weight, color: ink })}`
-    : textBlock([event.eventName || (sw ? 'HARUSI' : 'WEDDING CELEBRATION')], center, y.bride + 35, { size: 40, color: ink });
+       ${typographyTextBlock(groomLayout.lines, center, y.groom, { size: groomLayout.size, font: groomLayout.font, weight: groomLayout.weight, color: ink })}` :
+    textBlock([event.eventName || (sw ? 'HARUSI' : 'WEDDING CELEBRATION')], center, y.bride + 35, {
+      size: 40,
+      color: ink
+    });
   const eventTitle = String(event.eventName || (sw ? 'Sherehe ya Harusi' : 'Wedding Celebration'));
   const inviteText = sw ? 'WANAKUALIKA KUSHEREHEKEA NDOA YAO' : 'INVITE YOU TO THEIR WEDDING CELEBRATION';
-  const fittedTitle = fitTypographyText(eventTitle, 460, getTypographySettings(event).eventName, { minSize: 13, maxLines: 2 });
+  const fittedTitle = fitTypographyText(eventTitle, 460, getTypographySettings(event).eventName, {
+    minSize: 13,
+    maxLines: 2
+  });
   const rsvpText = String(event.rsvpDetails || '').trim();
   const guestName = guestDisplayName(guest);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}">
@@ -556,7 +731,11 @@ function buildWeddingImageOverlaySvg({ guest, event, design }) {
   </svg>`;
 }
 
-function buildEngagementOverlaySvg({ guest, event, isCustomBackground }) {
+function buildEngagementOverlaySvg({
+  guest,
+  event,
+  isCustomBackground
+}) {
   const typography = getTypographySettings(event);
   const ink = '#382b2d';
   const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') ? event.accentColor : '#78253b';
@@ -566,17 +745,33 @@ function buildEngagementOverlaySvg({ guest, event, isCustomBackground }) {
   const block = (value, y, settings, width = 750, maxLines = 2, minSize = 12) => {
     if (!value) return '';
     const text = String(value).replace(/\{\{eventName\}\}/g, event.eventName || '');
-    const fitted = fitTypographyText(text, width, settings, { minSize, maxLines });
+    const fitted = fitTypographyText(text, width, settings, {
+      minSize,
+      maxLines
+    });
     return typographyTextBlock(fitted.lines, 540, y, {
-      size: fitted.size, font: fitted.font, weight: fitted.weight, color: ink, lineHeight: fitted.size * 1.2,
+      size: fitted.size,
+      font: fitted.font,
+      weight: fitted.weight,
+      color: ink,
+      lineHeight: fitted.size * 1.2,
     });
   };
-  const nameSettings = { ...typography.eventName, size: Math.min(80, Math.round(typography.eventName.size * 1.25)) };
+  const nameSettings = {
+    ...typography.eventName,
+    size: Math.min(80, Math.round(typography.eventName.size * 1.25))
+  };
   const couple = event.brideName && event.groomName;
-  const guestName = CardDesign.guestNameplate(guestDisplayName(guest), { x: 190, y: 642, width: 700, height: 44, color: ink });
-  const admission = sw
-    ? guest.cardType === 'Double' ? 'KADI YA WATU 2' : 'KADI YA MTU 1'
-    : guest.cardType === 'Double' ? 'ADMITS 2 GUESTS' : 'ADMITS 1 GUEST';
+  const guestName = CardDesign.guestNameplate(guestDisplayName(guest), {
+    x: 190,
+    y: 642,
+    width: 700,
+    height: 44,
+    color: ink
+  });
+  const admission = sw ?
+    guest.cardType === 'Double' ? 'KADI YA WATU 2' : 'KADI YA MTU 1' :
+    guest.cardType === 'Double' ? 'ADMITS 2 GUESTS' : 'ADMITS 1 GUEST';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}">
     ${isCustomBackground ? '<rect x="95" y="95" width="890" height="1350" rx="18" fill="#fffdf8" opacity=".92"/>' : ''}
     ${block(event.hostFamily, 145, typography.details, 690, 2)}
@@ -597,7 +792,12 @@ function buildEngagementOverlaySvg({ guest, event, isCustomBackground }) {
   </svg>`;
 }
 
-function buildGraduationOverlaySvg({ guest, event, layout, design }) {
+function buildGraduationOverlaySvg({
+  guest,
+  event,
+  layout,
+  design
+}) {
   const typography = getTypographySettings(event);
   const style = design?.graduationLayout || 'minimal-luxury';
   const center = 540;
@@ -608,15 +808,18 @@ function buildGraduationOverlaySvg({ guest, event, layout, design }) {
   const eventTitle = String(event.eventName || 'Graduation Celebration').trim();
   const legacyMessage = event.cardLanguage === 'sw' ? event.familyDescriptionSw : event.familyDescriptionEn;
   const message = String(event.graduationMessage || (
-    legacyMessage || (style === 'modern-celebration'
-      ? 'The tassel was worth the hassle. New chapter. New dreams. Bright future.'
-      : 'Please join us to celebrate this achievement.')
+    legacyMessage || (style === 'modern-celebration' ?
+      'The tassel was worth the hassle. New chapter. New dreams. Bright future.' :
+      'Please join us to celebrate this achievement.')
   )).trim();
   const closing = String(event.graduationClosing || (
     style === 'modern-celebration' ? 'The best is yet to come.' : ''
   )).trim();
   const fitted = (text, width, settings, minSize, maxLines = 1) =>
-    fitTypographyText(text, width, settings, { minSize, maxLines });
+    fitTypographyText(text, width, settings, {
+      minSize,
+      maxLines
+    });
   const detail = typography.details;
   const infoY = style === 'minimal-luxury' ? 850 : style === 'modern-celebration' ? 850 : 835;
   const infoCenters = [250, 540, 830];
@@ -637,22 +840,22 @@ function buildGraduationOverlaySvg({ guest, event, layout, design }) {
   };
   const textAt = (text, y, size, color = ink, spacing = 0, weight = 'normal') =>
     `<text x="${center}" y="${y}" text-anchor="middle" fill="${color}" font-family="${typographyFontFamily(detail.font)}" font-size="${size}" font-weight="${weight}" letter-spacing="${spacing}">${esc(text)}</text>`;
-  const border = style === 'minimal-luxury'
-    ? `<rect x="40" y="40" width="1000" height="1420" fill="none" stroke="#b89960" stroke-width="3"/><rect x="56" y="56" width="968" height="1388" fill="none" stroke="${gold}" stroke-opacity=".55" stroke-width="1"/>`
-    : style === 'navy-party'
-      ? `<rect x="46" y="46" width="988" height="1408" fill="none" stroke="#b89960" stroke-width="3"/><rect x="62" y="62" width="956" height="1376" fill="none" stroke="${ink}" stroke-opacity=".35" stroke-width="1.5"/>`
-      : '';
-  const watermark = style === 'minimal-luxury'
-    ? `<text x="${center}" y="405" text-anchor="middle" fill="${gold}" opacity=".13" font-family="${typographyFontFamily('classic')}" font-size="272" font-weight="700">${esc(year)}</text>`
-    : '';
-  const title = style === 'minimal-luxury'
-    ? `${calligraphy('Graduate', 430, { ...typography.title, size: Math.max(typography.title.size * 3, 54) }, gold)}
-       ${textAt(`${event.cardLanguage === 'sw' ? 'DARASA LA' : 'CLASS OF'} ${year}`, 535, 22, ink, 5, 'bold')}`
-    : style === 'modern-celebration'
-      ? `${textAt(event.cardLanguage === 'sw' ? 'TUNASHEREHEKEA' : 'CELEBRATING', 170, 20, ink, 9)}
+  const border = style === 'minimal-luxury' ?
+    `<rect x="40" y="40" width="1000" height="1420" fill="none" stroke="#b89960" stroke-width="3"/><rect x="56" y="56" width="968" height="1388" fill="none" stroke="${gold}" stroke-opacity=".55" stroke-width="1"/>` :
+    style === 'navy-party' ?
+    `<rect x="46" y="46" width="988" height="1408" fill="none" stroke="#b89960" stroke-width="3"/><rect x="62" y="62" width="956" height="1376" fill="none" stroke="${ink}" stroke-opacity=".35" stroke-width="1.5"/>` :
+    '';
+  const watermark = style === 'minimal-luxury' ?
+    `<text x="${center}" y="405" text-anchor="middle" fill="${gold}" opacity=".13" font-family="${typographyFontFamily('classic')}" font-size="272" font-weight="700">${esc(year)}</text>` :
+    '';
+  const title = style === 'minimal-luxury' ?
+    `${calligraphy('Graduate', 430, { ...typography.title, size: Math.max(typography.title.size * 3, 54) }, gold)}
+       ${textAt(`${event.cardLanguage === 'sw' ? 'DARASA LA' : 'CLASS OF'} ${year}`, 535, 22, ink, 5, 'bold')}` :
+    style === 'modern-celebration' ?
+    `${textAt(event.cardLanguage === 'sw' ? 'TUNASHEREHEKEA' : 'CELEBRATING', 170, 20, ink, 9)}
          ${calligraphy('Graduation', 345, { ...typography.title, size: Math.max(typography.title.size * 4, 76) }, ink)}
-         ${textAt(year, 465, 27, '#b48b4e', 3, 'normal')}`
-      : `${textAt(event.cardLanguage === 'sw' ? 'KARIBU KUSHEREHEKEA' : 'PLEASE JOIN US TO CELEBRATE', 185, 20, ink, 5)}
+         ${textAt(year, 465, 27, '#b48b4e', 3, 'normal')}` :
+    `${textAt(event.cardLanguage === 'sw' ? 'KARIBU KUSHEREHEKEA' : 'PLEASE JOIN US TO CELEBRATE', 185, 20, ink, 5)}
          ${calligraphy('Graduation', 345, { ...typography.title, size: Math.max(typography.title.size * 3.6, 70) }, ink)}
          ${calligraphy('Party', 445, { ...typography.title, size: Math.max(typography.title.size * 2.4, 48) }, gold)}`;
   const nameY = style === 'minimal-luxury' ? 680 : style === 'modern-celebration' ? 630 : 665;
@@ -682,7 +885,12 @@ function buildGraduationOverlaySvg({ guest, event, layout, design }) {
   </svg>`;
 }
 
-function buildOverlaySvg({ guest, event, layout, isCustomBackground }) {
+function buildOverlaySvg({
+  guest,
+  event,
+  layout,
+  isCustomBackground
+}) {
   const color = layout.textColor;
   const accentColor = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') ? event.accentColor : color;
   const typography = getTypographySettings(event);
@@ -702,7 +910,10 @@ function buildOverlaySvg({ guest, event, layout, isCustomBackground }) {
   const fittedGuestName = CardDesign.guestNameLayout(guestName, CARD_W - 390, 100, Math.round(42 * scale));
   const nameSize = fittedGuestName.size;
   const nameLines = fittedGuestName.lines;
-  const eventTitleLabel = EVENT_TITLE_LABELS[event.category] || { en: 'Event', sw: 'Tukio' };
+  const eventTitleLabel = EVENT_TITLE_LABELS[event.category] || {
+    en: 'Event',
+    sw: 'Tukio'
+  };
   const eventTitle = swahili ? `Mwaliko wa ${eventTitleLabel.sw}` : `${eventTitleLabel.en} Invitation`;
   const eventTitleLayout = fitTypographyText(eventTitle, CARD_W - 300, {
     ...typography.title,
@@ -733,50 +944,53 @@ function buildOverlaySvg({ guest, event, layout, isCustomBackground }) {
   const coupleText = coupleNames.length === 2 ? `${coupleNames[0]}  &  ${coupleNames[1]}` : '';
   const couplePreferredSize = Math.round((isWedding ? 78 : 42) * scale);
   const coupleAvailableWidth = CARD_W - 280;
-  const couplePreferredWidth = coupleNames.length === 2
-    ? measureScriptText(coupleNames[0], couplePreferredSize) +
-      measureScriptText(coupleNames[1], couplePreferredSize) +
-      measureScriptText('&', Math.round(couplePreferredSize * 0.48)) + 36
-    : 0;
-  const coupleSize = coupleText
-    ? Math.max(26, Math.min(couplePreferredSize, couplePreferredSize * coupleAvailableWidth / couplePreferredWidth))
-    : 0;
+  const couplePreferredWidth = coupleNames.length === 2 ?
+    measureScriptText(coupleNames[0], couplePreferredSize) +
+    measureScriptText(coupleNames[1], couplePreferredSize) +
+    measureScriptText('&', Math.round(couplePreferredSize * 0.48)) + 36 :
+    0;
+  const coupleSize = coupleText ?
+    Math.max(26, Math.min(couplePreferredSize, couplePreferredSize * coupleAvailableWidth / couplePreferredWidth)) :
+    0;
   const coupleLeftWidth = coupleText ? measureScriptText(coupleNames[0], coupleSize) : 0;
   const coupleRightWidth = coupleText ? measureScriptText(coupleNames[1], coupleSize) : 0;
   const coupleAmpSize = Math.round(coupleSize * 0.48);
   const coupleAmpWidth = coupleText ? measureScriptText('&', coupleAmpSize) : 0;
   const coupleGap = coupleText ? Math.round(coupleSize * 0.24) : 0;
   const coupleTotalWidth = coupleLeftWidth + coupleRightWidth + coupleAmpWidth + coupleGap * 2;
-  const coupleStartX = alignment === 'left'
-    ? 155
-    : alignment === 'right'
-      ? CARD_W - 155 - coupleTotalWidth
-      : cx - coupleTotalWidth / 2;
+  const coupleStartX = alignment === 'left' ?
+    155 :
+    alignment === 'right' ?
+    CARD_W - 155 - coupleTotalWidth :
+    cx - coupleTotalWidth / 2;
   const coupleY = coupleText ? eventNameBottom + coupleSize * 1.15 : 0;
   if (coupleText) eventNameBottom = coupleY + coupleSize * 0.25;
-  const coupleLineLayout = coupleText && typography.eventName.font !== 'script'
-    ? fitTypographyText(coupleText, coupleAvailableWidth, {
+  const coupleLineLayout = coupleText && typography.eventName.font !== 'script' ?
+    fitTypographyText(coupleText, coupleAvailableWidth, {
       ...typography.eventName,
       size: Math.round(couplePreferredSize * 0.72),
-    }, { minSize: 20, maxLines: 1 })
-    : null;
-  const coupleBlock = coupleText
-    ? typography.eventName.font === 'script'
-      ? `${scriptTextPath(coupleNames[0], { x: coupleStartX, y: coupleY, size: coupleSize, anchor: 'start', fill: color })}
+    }, {
+      minSize: 20,
+      maxLines: 1
+    }) :
+    null;
+  const coupleBlock = coupleText ?
+    typography.eventName.font === 'script' ?
+    `${scriptTextPath(coupleNames[0], { x: coupleStartX, y: coupleY, size: coupleSize, anchor: 'start', fill: color })}
          ${textBlock(['&'], coupleStartX + coupleLeftWidth + coupleGap + coupleAmpWidth / 2, coupleY - coupleSize * 0.12, { size: coupleAmpSize, color: accentColor, anchor: 'middle' })}
-         ${scriptTextPath(coupleNames[1], { x: coupleStartX + coupleLeftWidth + coupleGap * 2 + coupleAmpWidth, y: coupleY, size: coupleSize, anchor: 'start', fill: color })}`
-      : typographyTextBlock(coupleLineLayout.lines, cx, coupleY, {
-        size: coupleLineLayout.size,
-        font: coupleLineLayout.font,
-        weight: coupleLineLayout.weight,
-        color,
-        anchor: 'middle',
-      })
-    : '';
+         ${scriptTextPath(coupleNames[1], { x: coupleStartX + coupleLeftWidth + coupleGap * 2 + coupleAmpWidth, y: coupleY, size: coupleSize, anchor: 'start', fill: color })}` :
+    typographyTextBlock(coupleLineLayout.lines, cx, coupleY, {
+      size: coupleLineLayout.size,
+      font: coupleLineLayout.font,
+      weight: coupleLineLayout.weight,
+      color,
+      anchor: 'middle',
+    }) :
+    '';
   const translatedFamilyDescription = swahili ? event.familyDescriptionSw : event.familyDescriptionEn;
-  const legacyFamilyDescription = !event.familyDescriptionEn && !event.familyDescriptionSw
-    ? event.familyDescription
-    : '';
+  const legacyFamilyDescription = !event.familyDescriptionEn && !event.familyDescriptionSw ?
+    event.familyDescription :
+    '';
   const familyDescription = String(translatedFamilyDescription || legacyFamilyDescription || '')
     .replace(/\{\{\s*eventName\s*\}\}/gi, eventName)
     .trim();
@@ -803,22 +1017,25 @@ function buildOverlaySvg({ guest, event, layout, isCustomBackground }) {
   const hasContact = contactName.length > 0 && /^\+?255[67]\d{8}$/.test(contactPhone);
 
   const isDouble = guest.cardType === 'Double';
-  const badgeText = swahili
-    ? isDouble ? 'KADI DOUBLE  •  WATU 2' : 'KADI SINGLE  •  MTU 1'
-    : isDouble ? 'DOUBLE CARD  •  ADMITS 2' : 'SINGLE CARD  •  ADMITS 1';
+  const badgeText = swahili ?
+    isDouble ? 'KADI DOUBLE  •  WATU 2' : 'KADI SINGLE  •  MTU 1' :
+    isDouble ? 'DOUBLE CARD  •  ADMITS 2' : 'SINGLE CARD  •  ADMITS 1';
   const badgeW = 420;
   const badgeY = nameY + 55 + (nameLines.length - 1) * nameSize * 1.15;
-  const badgeBlock = isWedding
-    ? `<path d="M${cx - badgeW / 2} ${badgeY - 5}h120m180 0h120M${cx - badgeW / 2} ${badgeY + 54}h120m180 0h120" stroke="url(#foilGold)" stroke-width="1.5"/>
+  const badgeBlock = isWedding ?
+    `<path d="M${cx - badgeW / 2} ${badgeY - 5}h120m180 0h120M${cx - badgeW / 2} ${badgeY + 54}h120m180 0h120" stroke="url(#foilGold)" stroke-width="1.5"/>
        <path d="M${cx} ${badgeY - 11}l7 7-7 7-7-7zM${cx} ${badgeY + 48}l7 7-7 7-7-7z" fill="url(#foilGold)"/>
-       ${textBlock([badgeText], cx, badgeY + 31, { size: 20, weight: 'bold', color, letterSpacing: 3 })}`
-    : `<rect x="${cx - badgeW / 2}" y="${badgeY}" width="${badgeW}" height="58" rx="29" fill="none" stroke="${color}" stroke-width="3"/>
+       ${textBlock([badgeText], cx, badgeY + 31, { size: 20, weight: 'bold', color, letterSpacing: 3 })}` :
+    `<rect x="${cx - badgeW / 2}" y="${badgeY}" width="${badgeW}" height="58" rx="29" fill="none" stroke="${color}" stroke-width="3"/>
        ${textBlock([badgeText], cx, badgeY + 38, { size: 24, weight: 'bold', color, letterSpacing: 2 })}`;
   const datePanelY = badgeY + 77;
   const informationTop = datePanelY + 8;
   let contactY = informationTop + 184;
   const rsvpText = String(event.rsvpDetails || '').trim();
-  const rsvpLayout = rsvpText ? fitTypographyText(rsvpText, CARD_W - 300, typography.details, { minSize: 12, maxLines: 2 }) : null;
+  const rsvpLayout = rsvpText ? fitTypographyText(rsvpText, CARD_W - 300, typography.details, {
+    minSize: 12,
+    maxLines: 2
+  }) : null;
   const rsvpLines = rsvpLayout?.lines || [];
   const rsvpY = rsvpLines.length ? contactY + 21 : 0;
   if (rsvpLines.length) contactY += rsvpLines.length * 21 + 10;
@@ -829,26 +1046,26 @@ function buildOverlaySvg({ guest, event, layout, isCustomBackground }) {
   const dressCodeSwatchY = qrPanelTop - 32 - 14;
   const dressCodeLabelY = dressCodeSwatchY - 31;
   const dressColors = [event.dressCodeColor1, event.dressCodeColor2].filter((value) => /^#[0-9a-f]{6}$/i.test(value || ''));
-  const dressCode = dressColors.length
-    ? `${textBlock([swahili ? 'RANGI ZA MAVAZI' : 'DRESS CODE'], cx, dressCodeLabelY, { size: 18, weight: 'bold', color, letterSpacing: 2 })}` +
-      dressColors.map((value, index) => `<circle cx="${cx + (index === 0 ? -30 : 30)}" cy="${dressCodeSwatchY}" r="14" fill="${esc(value)}" stroke="${color}" stroke-width="2"/>`).join('')
-    : '';
+  const dressCode = dressColors.length ?
+    `${textBlock([swahili ? 'RANGI ZA MAVAZI' : 'DRESS CODE'], cx, dressCodeLabelY, { size: 18, weight: 'bold', color, letterSpacing: 2 })}` +
+    dressColors.map((value, index) => `<circle cx="${cx + (index === 0 ? -30 : 30)}" cy="${dressCodeSwatchY}" r="14" fill="${esc(value)}" stroke="${color}" stroke-width="2"/>`).join('') :
+    '';
   const scanLabel = swahili ? 'ONYESHA KADI MLANGONI' : 'SHOW YOUR CARD AT THE ENTRANCE';
   const informationBlock = informationTriptych(event, accentColor, color, informationTop);
   const contactDigits = contactPhone.replace(/\D/g, '').replace(/^255/, '');
   const displayContactPhone = `+255 ${contactDigits.slice(0, 3)} ${contactDigits.slice(3, 6)} ${contactDigits.slice(6)}`;
   const contactNameLines = wrapText(contactName, 70, 2);
-  const contactBlock = hasContact
-    ? `<circle cx="240" cy="${contactY - 7}" r="9" fill="none" stroke="${esc(accentColor)}" stroke-width="3"/>
+  const contactBlock = hasContact ?
+    `<circle cx="240" cy="${contactY - 7}" r="9" fill="none" stroke="${esc(accentColor)}" stroke-width="3"/>
        <path d="M222 ${contactY + 20}c1-11 8-17 18-17s17 6 18 17" fill="none" stroke="${esc(accentColor)}" stroke-width="3" stroke-linecap="round"/>
        ${typographyTextBlock(contactNameLines, 285, contactY, { size: 17, font: typography.details.font, weight: typography.details.weight, color, lineHeight: 19, anchor: 'start' })}
-       ${textBlock([displayContactPhone], 285, contactY + contactNameLines.length * 19, { size: 17, color, anchor: 'start' })}`
-    : '';
+       ${textBlock([displayContactPhone], 285, contactY + contactNameLines.length * 19, { size: 17, color, anchor: 'start' })}` :
+    '';
 
   // Custom uploads have unknown contrast: add a dark rounded panel and force white text.
-  const panel = isCustomBackground
-    ? `<rect x="70" y="120" width="${CARD_W - 140}" height="${CARD_H - 240}" rx="36" fill="#000000" fill-opacity="0.50"/>`
-    : '';
+  const panel = isCustomBackground ?
+    `<rect x="70" y="120" width="${CARD_W - 140}" height="${CARD_H - 240}" rx="36" fill="#000000" fill-opacity="0.50"/>` :
+    '';
   const roseCorners = event.roseCorners ? `${roseCorner(18, 30)}${roseCorner(CARD_W - 118, CARD_H - 138, 180)}` : '';
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}">
@@ -873,18 +1090,28 @@ function buildOverlaySvg({ guest, event, layout, isCustomBackground }) {
 }
 
 let logoBufferPromise;
+
 function companyLogo() {
   if (!logoBufferPromise) {
     logoBufferPromise = sharp(path.join(PUBLIC_DIR, 'img', 'showcase', 'digify-logo.svg'))
-      .resize(BRAND_LOGO_WIDTH * CARD_EXPORT_SCALE, BRAND_LOGO_HEIGHT * CARD_EXPORT_SCALE, { fit: 'contain' })
+      .resize(BRAND_LOGO_WIDTH * CARD_EXPORT_SCALE, BRAND_LOGO_HEIGHT * CARD_EXPORT_SCALE, {
+        fit: 'contain'
+      })
       .ensureAlpha()
       .raw()
-      .toBuffer({ resolveWithObject: true })
-      .then(({ data, info }) => {
+      .toBuffer({
+        resolveWithObject: true
+      })
+      .then(({
+        data,
+        info
+      }) => {
         for (let i = 0; i < data.length; i += info.channels) {
           if (data[i] < 32 && data[i + 1] < 32 && data[i + 2] < 32) data[i + 3] = 0;
         }
-        return sharp(data, { raw: info }).png().toBuffer();
+        return sharp(data, {
+          raw: info
+        }).png().toBuffer();
       });
   }
   return logoBufferPromise;
@@ -894,7 +1121,12 @@ function companyLogo() {
  * Render one guest's card and save it as /public/generated-cards/<eventId>-<token>.jpg
  * @returns {Promise<string>} public URL path of the generated card (e.g. "/generated-cards/12-abc.jpg")
  */
-async function generateCard({ guest, event, template, contact }) {
+async function generateCard({
+  guest,
+  event,
+  template,
+  contact
+}) {
   const isCustom = Boolean(event.customBackgroundUrl);
 
   const layout = {
@@ -923,7 +1155,11 @@ async function generateCard({ guest, event, template, contact }) {
     selectedDesign = DESIGNS.find((item) => item.key === key) || null;
     const renderedDesign = renderDesign(key, event.accentColor);
     layout.textColor = renderedDesign.textColor;
-    backgroundPromise = sharp(Buffer.from(renderedDesign.svg), { density: 144 }).jpeg({ quality: 92 }).toBuffer();
+    backgroundPromise = sharp(Buffer.from(renderedDesign.svg), {
+      density: 144
+    }).jpeg({
+      quality: 92
+    }).toBuffer();
     if (selectedDesign?.weddingLayout) {
       layout.qrPositionY = 1140;
     }
@@ -934,14 +1170,19 @@ async function generateCard({ guest, event, template, contact }) {
     backgroundPromise = loadBackground(template?.backgroundImageUrl);
   }
 
-  const designEvent = { ...(typeof event.get === 'function' ? event.get({ plain: true }) : event), ...contact };
-  const canvasDesign = event.canvasDesign || (!isCustom && selectedDesign?.anniversaryLayout
-    ? anniversaryDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.babyShowerLayout
-      ? babyShowerDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.birthdayLayout
-        ? birthdayDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.bridalShowerLayout
-          ? bridalShowerDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.confirmationLayout
-            ? confirmationDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.retirementLayout
-              ? retirementDesign(designEvent, selectedDesign.key) : null);
+  const designEvent = {
+    ...(typeof event.get === 'function' ? event.get({
+      plain: true
+    }) : event),
+    ...contact
+  };
+  const canvasDesign = event.canvasDesign || (!isCustom && selectedDesign?.anniversaryLayout ?
+    anniversaryDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.babyShowerLayout ?
+    babyShowerDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.birthdayLayout ?
+    birthdayDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.bridalShowerLayout ?
+    bridalShowerDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.confirmationLayout ?
+    confirmationDesign(designEvent, selectedDesign.key) : !isCustom && selectedDesign?.retirementLayout ?
+    retirementDesign(designEvent, selectedDesign.key) : null);
   if (canvasDesign && !CardDesign.validate(canvasDesign)) throw new Error('Saved canvas design is invalid.');
   const dimensions = canvasDesign ? CardDesign.size(canvasDesign) : null;
   const canvasQr = dimensions ? CardDesign.guestQrLayout(dimensions.width, dimensions.height) : null;
@@ -954,46 +1195,107 @@ async function generateCard({ guest, event, template, contact }) {
       width: canvasQr ? canvasQr.size * CARD_EXPORT_SCALE : qrSize * CARD_EXPORT_SCALE,
       margin: 1,
       errorCorrectionLevel: 'M',
-      color: { dark: '#000000', light: '#ffffff' },
+      color: {
+        dark: '#000000',
+        light: '#ffffff'
+      },
     }),
     companyLogo(),
     loadPersonalLogo(event.personalLogoUrl),
   ]);
 
   if (canvasDesign) {
-    const svg = CardDesign.svg(canvasDesign, { ...valuesForEvent(event, true), guestName: guestDisplayName(guest), cardType: guest.cardType, sw: event.cardLanguage === 'sw' }, false, scriptTextPath);
-    const layers = [{ input: qrBuffer, top: canvasQr.y * CARD_EXPORT_SCALE, left: canvasQr.x * CARD_EXPORT_SCALE }];
-    if (logoBuffer) layers.push({ input: logoBuffer, top: canvasQr.logoY * CARD_EXPORT_SCALE, left: canvasQr.logoX * CARD_EXPORT_SCALE });
-    if (personalLogoBuffer) layers.push({ input: personalLogoBuffer, top: 76, left: Math.round((dimensions.width - 130) * CARD_EXPORT_SCALE / 2) });
-    const cardBuffer = await sharp(Buffer.from(svg), { density: 144 }).composite(layers).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+    const svg = CardDesign.svg(canvasDesign, {
+      ...valuesForEvent(event, true),
+      guestName: guestDisplayName(guest),
+      cardType: guest.cardType,
+      sw: event.cardLanguage === 'sw'
+    }, false, scriptTextPath);
+    const layers = [{
+      input: qrBuffer,
+      top: canvasQr.y * CARD_EXPORT_SCALE,
+      left: canvasQr.x * CARD_EXPORT_SCALE
+    }];
+    if (logoBuffer) layers.push({
+      input: logoBuffer,
+      top: canvasQr.logoY * CARD_EXPORT_SCALE,
+      left: canvasQr.logoX * CARD_EXPORT_SCALE
+    });
+    if (personalLogoBuffer) layers.push({
+      input: personalLogoBuffer,
+      top: 76,
+      left: Math.round((dimensions.width - 130) * CARD_EXPORT_SCALE / 2)
+    });
+    const cardBuffer = await sharp(Buffer.from(svg), {
+      density: 144
+    }).composite(layers).jpeg({
+      quality: 90,
+      mozjpeg: true
+    }).toBuffer();
     const fileName = `${event.id}-${guest.qrToken}-${cardVersion(event.category)}-${crypto.randomUUID()}.jpg`;
     if (objectStorage.isEnabled()) return objectStorage.uploadCard(fileName, cardBuffer);
-    await fs.mkdir(OUTPUT_DIR, { recursive: true });
+    await fs.mkdir(OUTPUT_DIR, {
+      recursive: true
+    });
     await fs.writeFile(path.join(OUTPUT_DIR, fileName), cardBuffer);
     return `/generated-cards/${fileName}`;
   }
 
   const cardEvent = {
-    ...(typeof event.get === 'function' ? event.get({ plain: true }) : event),
+    ...(typeof event.get === 'function' ? event.get({
+      plain: true
+    }) : event),
     ...contact,
   };
-  const overlaySvg = selectedDesign?.weddingImageLayout
-    ? buildWeddingImageOverlaySvg({ guest, event: cardEvent, design: selectedDesign })
-    : selectedDesign?.weddingLayout
-    ? buildWeddingOverlaySvg({ guest, event: cardEvent, layout, design: selectedDesign })
-    : event.category === 'engagement'
-      ? buildEngagementOverlaySvg({ guest, event: cardEvent, isCustomBackground: isCustom })
-    : event.category === 'graduation'
-      ? buildGraduationOverlaySvg({ guest, event: cardEvent, layout, design: selectedDesign })
-      : buildOverlaySvg({ guest, event: cardEvent, layout, isCustomBackground: isCustom });
-  const overlay = await sharp(Buffer.from(overlaySvg), { density: 144 }).png().toBuffer();
+  const overlaySvg = selectedDesign?.weddingImageLayout ?
+    buildWeddingImageOverlaySvg({
+      guest,
+      event: cardEvent,
+      design: selectedDesign
+    }) :
+    selectedDesign?.weddingLayout ?
+    buildWeddingOverlaySvg({
+      guest,
+      event: cardEvent,
+      layout,
+      design: selectedDesign
+    }) :
+    event.category === 'engagement' ?
+    buildEngagementOverlaySvg({
+      guest,
+      event: cardEvent,
+      isCustomBackground: isCustom
+    }) :
+    event.category === 'graduation' ?
+    buildGraduationOverlaySvg({
+      guest,
+      event: cardEvent,
+      layout,
+      design: selectedDesign
+    }) :
+    buildOverlaySvg({
+      guest,
+      event: cardEvent,
+      layout,
+      isCustomBackground: isCustom
+    });
+  const overlay = await sharp(Buffer.from(overlaySvg), {
+    density: 144
+  }).png().toBuffer();
 
   const fileName = `${event.id}-${guest.qrToken}-${cardVersion(event.category)}-${crypto.randomUUID()}.jpg`;
   const outPath = path.join(OUTPUT_DIR, fileName);
 
-  const composites = [
-    { input: overlay, top: 0, left: 0 },
-    { input: qrBuffer, top: Math.max(layout.qrPositionY, 1050) * CARD_EXPORT_SCALE, left: brandGroupLeft * CARD_EXPORT_SCALE },
+  const composites = [{
+      input: overlay,
+      top: 0,
+      left: 0
+    },
+    {
+      input: qrBuffer,
+      top: Math.max(layout.qrPositionY, 1050) * CARD_EXPORT_SCALE,
+      left: brandGroupLeft * CARD_EXPORT_SCALE
+    },
   ];
   if (logoBuffer) {
     composites.push({
@@ -1002,16 +1304,27 @@ async function generateCard({ guest, event, template, contact }) {
       left: (brandGroupLeft + qrSize + QR_BRAND_GAP) * CARD_EXPORT_SCALE,
     });
   }
-  if (personalLogoBuffer) composites.push({ input: personalLogoBuffer, top: 38 * CARD_EXPORT_SCALE, left: 475 * CARD_EXPORT_SCALE });
+  if (personalLogoBuffer) composites.push({
+    input: personalLogoBuffer,
+    top: 38 * CARD_EXPORT_SCALE,
+    left: 475 * CARD_EXPORT_SCALE
+  });
 
   const cardBuffer = await sharp(background)
-    .resize(EXPORT_W, EXPORT_H, { fit: 'cover' })
+    .resize(EXPORT_W, EXPORT_H, {
+      fit: 'cover'
+    })
     .composite(composites)
-    .jpeg({ quality: 90, mozjpeg: true })
+    .jpeg({
+      quality: 90,
+      mozjpeg: true
+    })
     .toBuffer();
 
   if (objectStorage.isEnabled()) return objectStorage.uploadCard(fileName, cardBuffer);
-  await fs.mkdir(OUTPUT_DIR, { recursive: true });
+  await fs.mkdir(OUTPUT_DIR, {
+    recursive: true
+  });
   await fs.writeFile(outPath, cardBuffer);
 
   return `/generated-cards/${fileName}`;

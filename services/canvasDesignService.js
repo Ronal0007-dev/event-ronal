@@ -1,7 +1,13 @@
 'use strict';
 const CardDesign = require('../public/js/card-design');
-const { formatDateTime, formatLocalEatInput, parseLocalEat } = require('../utils/format');
-const { sanitizeText } = require('../utils/sanitizeInput');
+const {
+  formatDateTime,
+  formatLocalEatInput,
+  parseLocalEat
+} = require('../utils/format');
+const {
+  sanitizeText
+} = require('../utils/sanitizeInput');
 
 function valuesForEvent(event, display = false) {
   return {
@@ -17,12 +23,36 @@ function valuesForEvent(event, display = false) {
 }
 
 const textElement = (defaultColor) => (id, value, x, y, width, height, size, font, color = defaultColor, binding) => ({
-  id, type: 'text', text: value, x, y, width, height, rotation: 0, opacity: 1,
-  color, font, size, align: 'center', weight: 'normal', italic: false,
-  ...(binding ? { binding } : {}),
+  id,
+  type: 'text',
+  text: value,
+  x,
+  y,
+  width,
+  height,
+  rotation: 0,
+  opacity: 1,
+  color,
+  font,
+  size,
+  align: 'center',
+  weight: 'normal',
+  italic: false,
+  ...(binding ? {
+    binding
+  } : {}),
 });
 const assetElement = (id, name, x, y, width, height, color, rotation = 0) => ({
-  id, type: 'asset', asset: name, x, y, width, height, rotation, opacity: 1, color,
+  id,
+  type: 'asset',
+  asset: name,
+  x,
+  y,
+  width,
+  height,
+  rotation,
+  opacity: 1,
+  color,
 });
 
 function withEventDetails(design, event) {
@@ -36,10 +66,41 @@ function withEventDetails(design, event) {
   const locale = event.cardLanguage === 'sw' ? 'sw' : 'en';
   const ink = date.color;
   const label = textElement(ink);
-  Object.assign(date, { x, y: top + 91, width, height: 58, size: 23, minFontSize: 8, datePart: 'date', dateLocale: locale, weight: 'bold' });
-  Object.assign(venue, { x: x + column * 2, y: top + 91, width, height: 48, size: 23, minFontSize: 6, weight: 'bold' });
-  Object.assign(address, { x: x + column * 2, y: top + 143, width, height: 60, size: 19, minFontSize: 6 });
-  const time = { ...date, id: 'detail-time-value', x: x + column, height: 45, datePart: 'time' };
+  Object.assign(date, {
+    x,
+    y: top + 91,
+    width,
+    height: 58,
+    size: 23,
+    minFontSize: 8,
+    datePart: 'date',
+    dateLocale: locale,
+    weight: 'bold'
+  });
+  Object.assign(venue, {
+    x: x + column * 2,
+    y: top + 91,
+    width,
+    height: 48,
+    size: 23,
+    minFontSize: 6,
+    weight: 'bold'
+  });
+  Object.assign(address, {
+    x: x + column * 2,
+    y: top + 143,
+    width,
+    height: 60,
+    size: 19,
+    minFontSize: 6
+  });
+  const time = {
+    ...date,
+    id: 'detail-time-value',
+    x: x + column,
+    height: 45,
+    datePart: 'time'
+  };
   const labels = locale === 'sw' ? ['Tarehe', 'Muda', 'Mahali'] : ['Date', 'Time', 'Venue'];
   const icons = ['detailCalendar', 'detailClock', 'detailVenue'];
   for (let i = 0; i < 3; i += 1) {
@@ -66,13 +127,13 @@ function retirementDesign(event, key) {
   const sw = event.cardLanguage === 'sw';
   const ink = '#333333';
   const defaultAccent = style === 'floral' ? '#842837' : style === 'botanical' ? '#315e4b' : '#343434';
-  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#d9801f'
-    ? event.accentColor : defaultAccent;
+  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#d9801f' ?
+    event.accentColor : defaultAccent;
   const wording = String((sw ? event.familyDescriptionSw : event.familyDescriptionEn) || event.familyDescription ||
-    (sw ? 'Karibu tusherehekee hatua hii ya kipekee.' : 'Join us as we celebrate a remarkable journey.'))
+      (sw ? 'Karibu tusherehekee hatua hii ya kipekee.' : 'Join us as we celebrate a remarkable journey.'))
     .replace(/\{\{\s*eventName\s*\}\}/gi, values.eventName);
-  const contact = event.invitationContactName && event.invitationContactPhone
-    ? `${event.invitationContactName} ${event.invitationContactPhone}` : '';
+  const contact = event.invitationContactName && event.invitationContactPhone ?
+    `${event.invitationContactName} ${event.invitationContactPhone}` : '';
   const text = textElement(ink);
   const asset = assetElement;
   let elements;
@@ -110,7 +171,11 @@ function retirementDesign(event, key) {
   if (event.hostFamily) elements.push(text('host', event.hostFamily, 200, 870, 680, 45, 20, 'serif'));
   if (event.receptionDetails) elements.push(text('reception', event.receptionDetails, 200, 915, 680, 45, 20, 'serif'));
   if (event.rsvpDetails || contact) elements.push(text('rsvp', [event.rsvpDetails, contact].filter(Boolean).join('\n'), 200, 965, 680, 95, 20, 'serif'));
-  return withEventDetails({ orientation: 'portrait', background: style === 'floral' ? 'floral' : style === 'botanical' ? 'retirementLinen' : 'white', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: style === 'floral' ? 'floral' : style === 'botanical' ? 'retirementLinen' : 'white',
+    elements
+  }, event);
 }
 
 function confirmationDesign(event, key) {
@@ -125,13 +190,13 @@ function confirmationDesign(event, key) {
   const sw = event.cardLanguage === 'sw';
   const ink = '#37332f';
   const defaultAccent = style === 'crimson' ? '#9a2535' : style === 'gilded' ? '#9b6c24' : '#596d80';
-  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#a0782a'
-    ? event.accentColor : defaultAccent;
+  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#a0782a' ?
+    event.accentColor : defaultAccent;
   const wording = String((sw ? event.familyDescriptionSw : event.familyDescriptionEn) || event.familyDescription ||
-    (sw ? 'Karibu tusherehekee sakramenti hii pamoja.' : 'Please join us as we celebrate this special sacrament.'))
+      (sw ? 'Karibu tusherehekee sakramenti hii pamoja.' : 'Please join us as we celebrate this special sacrament.'))
     .replace(/\{\{\s*eventName\s*\}\}/gi, values.eventName);
-  const contact = event.invitationContactName && event.invitationContactPhone
-    ? `${event.invitationContactName} ${event.invitationContactPhone}` : '';
+  const contact = event.invitationContactName && event.invitationContactPhone ?
+    `${event.invitationContactName} ${event.invitationContactPhone}` : '';
   const text = textElement(ink);
   const asset = assetElement;
   let elements;
@@ -174,7 +239,11 @@ function confirmationDesign(event, key) {
   );
   if (event.receptionDetails) elements.push(text('reception', event.receptionDetails, 200, 830, 680, 80, 19, 'serif'));
   if (event.rsvpDetails || contact) elements.push(text('rsvp', [event.rsvpDetails, contact].filter(Boolean).join('\n'), 200, 930, 680, 100, 19, 'serif'));
-  return withEventDetails({ orientation: 'portrait', background: style === 'gilded' ? 'ivory' : style === 'rosary' ? 'silk' : 'white', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: style === 'gilded' ? 'ivory' : style === 'rosary' ? 'silk' : 'white',
+    elements
+  }, event);
 }
 
 function bridalShowerDesign(event, key) {
@@ -189,13 +258,13 @@ function bridalShowerDesign(event, key) {
   const sw = event.cardLanguage === 'sw';
   const ink = style === 'blue' ? '#293f53' : '#443339';
   const defaultAccent = style === 'blue' ? '#385b77' : style === 'pearl' ? '#886f55' : '#963c56';
-  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#d4688a'
-    ? event.accentColor : defaultAccent;
+  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#d4688a' ?
+    event.accentColor : defaultAccent;
   const wording = String((sw ? event.familyDescriptionSw : event.familyDescriptionEn) || event.familyDescription ||
-    (sw ? 'Karibu tusherehekee pamoja nasi.' : 'Join us for a special celebration.'))
+      (sw ? 'Karibu tusherehekee pamoja nasi.' : 'Join us for a special celebration.'))
     .replace(/\{\{\s*eventName\s*\}\}/gi, values.eventName);
-  const contact = event.invitationContactName && event.invitationContactPhone
-    ? `${event.invitationContactName} ${event.invitationContactPhone}` : '';
+  const contact = event.invitationContactName && event.invitationContactPhone ?
+    `${event.invitationContactName} ${event.invitationContactPhone}` : '';
   const text = textElement(ink);
   const asset = assetElement;
   let elements;
@@ -245,7 +314,11 @@ function bridalShowerDesign(event, key) {
   if (event.rsvpDetails || contact) {
     elements.push(text('rsvp', [event.rsvpDetails, contact].filter(Boolean).join('\n'), 200, 945, detailsWidth, 105, 19, 'serif'));
   }
-  return withEventDetails({ orientation: 'portrait', background: style === 'blue' ? 'mistBlue' : style === 'pearl' ? 'silk' : 'white', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: style === 'blue' ? 'mistBlue' : style === 'pearl' ? 'silk' : 'white',
+    elements
+  }, event);
 }
 
 function birthdayDesign(event, key) {
@@ -261,14 +334,14 @@ function birthdayDesign(event, key) {
   const sage = style === 'sage';
   const ink = sage ? '#fff9ed' : '#522c31';
   const defaultAccent = sage ? '#354b3c' : '#6e1d30';
-  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#e4572e'
-    ? event.accentColor : defaultAccent;
+  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#e4572e' ?
+    event.accentColor : defaultAccent;
   const headingColor = sage ? '#e5cfa5' : accent;
   const wording = String((sw ? event.familyDescriptionSw : event.familyDescriptionEn) || event.familyDescription ||
-    (sw ? 'Karibu tusherehekee siku hii ya kipekee pamoja.' : 'Join us for a day of joy and beautiful memories.'))
+      (sw ? 'Karibu tusherehekee siku hii ya kipekee pamoja.' : 'Join us for a day of joy and beautiful memories.'))
     .replace(/\{\{\s*eventName\s*\}\}/gi, values.eventName);
-  const contact = event.invitationContactName && event.invitationContactPhone
-    ? `${event.invitationContactName} ${event.invitationContactPhone}` : '';
+  const contact = event.invitationContactName && event.invitationContactPhone ?
+    `${event.invitationContactName} ${event.invitationContactPhone}` : '';
   const text = textElement(ink);
   const asset = assetElement;
   let elements;
@@ -320,7 +393,11 @@ function birthdayDesign(event, key) {
     elements.push(text('rsvp', [event.rsvpDetails, contact].filter(Boolean).join('\n'), 220, 865, 640, 90, 20, 'serif', ink));
   }
   elements.push(text('closing', sw ? 'Tutaonana!' : 'See you there!', 230, 975, 620, 75, 43, 'script', headingColor));
-  return withEventDetails({ orientation: 'portrait', background: sage ? 'sagePaper' : 'burgundy', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: sage ? 'sagePaper' : 'burgundy',
+    elements
+  }, event);
 }
 
 function babyShowerDesign(event, key) {
@@ -335,13 +412,13 @@ function babyShowerDesign(event, key) {
   const sw = event.cardLanguage === 'sw';
   const ink = '#51473f';
   const defaultAccent = style === 'nursery' ? '#788879' : style === 'blossom' ? '#aa6873' : '#a98965';
-  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#4f9a89'
-    ? event.accentColor : defaultAccent;
+  const accent = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#4f9a89' ?
+    event.accentColor : defaultAccent;
   const wording = String((sw ? event.familyDescriptionSw : event.familyDescriptionEn) || event.familyDescription ||
-    (sw ? 'Karibu tusherehekee ujio wa mtoto pamoja.' : 'Join us as we celebrate a little one on the way.'))
+      (sw ? 'Karibu tusherehekee ujio wa mtoto pamoja.' : 'Join us as we celebrate a little one on the way.'))
     .replace(/\{\{\s*eventName\s*\}\}/gi, values.eventName);
-  const contact = event.invitationContactName && event.invitationContactPhone
-    ? `${event.invitationContactName} ${event.invitationContactPhone}` : '';
+  const contact = event.invitationContactName && event.invitationContactPhone ?
+    `${event.invitationContactName} ${event.invitationContactPhone}` : '';
   const text = textElement(ink);
   const asset = assetElement;
   let elements;
@@ -401,7 +478,11 @@ function babyShowerDesign(event, key) {
   if (event.rsvpDetails || contact) {
     elements.push(text('rsvp', [event.rsvpDetails, contact].filter(Boolean).join('\n'), x, detailsTop + 212, width, 105, 19, 'serif'));
   }
-  return withEventDetails({ orientation: 'portrait', background: style === 'nursery' ? 'white' : style === 'blossom' ? 'blush' : 'ivory', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: style === 'nursery' ? 'white' : style === 'blossom' ? 'blush' : 'ivory',
+    elements
+  }, event);
 }
 
 function anniversaryDesign(event, key) {
@@ -414,15 +495,15 @@ function anniversaryDesign(event, key) {
   if (!style) return null;
   const values = valuesForEvent(event);
   const sw = event.cardLanguage === 'sw';
-  const gold = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#7d1f3a'
-    ? event.accentColor : '#987342';
+  const gold = /^#[0-9a-f]{6}$/i.test(event.accentColor || '') && event.accentColor.toLowerCase() !== '#7d1f3a' ?
+    event.accentColor : '#987342';
   const ink = '#514136';
   const floral = '#eee5d6';
   const wording = String((sw ? event.familyDescriptionSw : event.familyDescriptionEn) || event.familyDescription ||
-    (sw ? 'Tafadhali jiunge nasi kusherehekea' : 'Together with our loved ones, we invite you to celebrate'))
+      (sw ? 'Tafadhali jiunge nasi kusherehekea' : 'Together with our loved ones, we invite you to celebrate'))
     .replace(/\{\{\s*eventName\s*\}\}/gi, values.eventName);
-  const contact = event.invitationContactName && event.invitationContactPhone
-    ? `${event.invitationContactName} ${event.invitationContactPhone}` : '';
+  const contact = event.invitationContactName && event.invitationContactPhone ?
+    `${event.invitationContactName} ${event.invitationContactPhone}` : '';
   const text = textElement(ink);
   const asset = assetElement;
   const elements = [];
@@ -468,7 +549,11 @@ function anniversaryDesign(event, key) {
     text('venueAddress', values.venueAddress, 205, top + 350, 670, 60, 21, 'serif', ink, 'venueAddress')
   );
   if (event.rsvpDetails || contact) elements.push(text('rsvp', [event.rsvpDetails, contact].filter(Boolean).join('\n'), 205, top + 415, 670, 95, 20, 'serif'));
-  return withEventDetails({ orientation: 'portrait', background: style === 'lilies' ? 'silk' : style === 'garden' ? 'champagne' : 'satin', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: style === 'lilies' ? 'silk' : style === 'garden' ? 'champagne' : 'satin',
+    elements
+  }, event);
 }
 
 function defaultDesign(event) {
@@ -498,14 +583,39 @@ function defaultDesign(event) {
   }
   const values = valuesForEvent(event);
   const item = (binding, y, size, font, height = 100) => ({
-    id: binding, type: 'text', binding, text: values[binding], x: 150, y,
-    width: 780, height, rotation: 0, opacity: 1, color: '#382b2d',
-    font, size, align: 'center', weight: 'normal', italic: false,
+    id: binding,
+    type: 'text',
+    binding,
+    text: values[binding],
+    x: 150,
+    y,
+    width: 780,
+    height,
+    rotation: 0,
+    opacity: 1,
+    color: '#382b2d',
+    font,
+    size,
+    align: 'center',
+    weight: 'normal',
+    italic: false,
   });
   const message = (id, text, y) => ({
-    id, type: 'text', text, x: 150, y, width: 780, height: 75,
-    rotation: 0, opacity: 1, color: '#382b2d', font: 'serif',
-    size: 22, align: 'center', weight: 'normal', italic: false,
+    id,
+    type: 'text',
+    text,
+    x: 150,
+    y,
+    width: 780,
+    height: 75,
+    rotation: 0,
+    opacity: 1,
+    color: '#382b2d',
+    font: 'serif',
+    size: 22,
+    align: 'center',
+    weight: 'normal',
+    italic: false,
   });
   const elements = [item('eventName', 190, 48, 'serif')];
   if (event.brideName || event.groomName) {
@@ -521,35 +631,72 @@ function defaultDesign(event) {
   const closing = event.category === 'graduation' ? event.graduationClosing : event.receptionDetails;
   if (closing) elements.push(message('closing', closing, 890));
   if (event.rsvpDetails) elements.push(message('rsvp', event.rsvpDetails, 945));
-  return withEventDetails({ orientation: 'portrait', background: 'ivory', elements }, event);
+  return withEventDetails({
+    orientation: 'portrait',
+    background: 'ivory',
+    elements
+  }, event);
 }
 
 function validateAndUpdates(design) {
-  if (!CardDesign.validate(design)) return { error: 'The card design contains invalid elements.' };
+  if (!CardDesign.validate(design)) return {
+    error: 'The card design contains invalid elements.'
+  };
   const updates = {};
   for (const element of design.elements) {
     if (element.type !== 'text') continue;
     const text = sanitizeText(element.text);
     if (!element.binding) {
-      if (!CardDesign.textLayout(element, element.text).fits) return { error: 'A text box is too small. Enlarge it to fit its message.' };
+      if (!CardDesign.textLayout(element, element.text).fits) return {
+        error: 'A text box is too small. Enlarge it to fit its message.'
+      };
       continue;
     }
     if (element.binding === 'eventDate') {
       const date = parseLocalEat(text);
-      if (!date || formatLocalEatInput(date) !== text) return { error: 'Enter a valid event date and time.' };
-      if (updates.eventDate && updates.eventDate.getTime() !== date.getTime()) return { error: 'Date and time details must use the same event date and time.' };
+      if (!date || formatLocalEatInput(date) !== text) return {
+        error: 'Enter a valid event date and time.'
+      };
+      if (updates.eventDate && updates.eventDate.getTime() !== date.getTime()) return {
+        error: 'Date and time details must use the same event date and time.'
+      };
       updates.eventDate = date;
       const displayed = element.datePart ? CardDesign.formatDatePart(text, element.datePart, element.dateLocale) : formatDateTime(date);
-      if (!CardDesign.textLayout(element, displayed).fits) return { error: 'The date text box is too small. Enlarge it to fit the date.' };
+      if (!CardDesign.textLayout(element, displayed).fits) return {
+        error: 'The date text box is too small. Enlarge it to fit the date.'
+      };
     } else {
-      const limits = { eventName: [3, 160], brideName: [0, 120], groomName: [0, 120], graduateName: [0, 120], venue: [2, 255], venueAddress: [0, 255] };
+      const limits = {
+        eventName: [3, 160],
+        brideName: [0, 120],
+        groomName: [0, 120],
+        graduateName: [0, 120],
+        venue: [2, 255],
+        venueAddress: [0, 255]
+      };
       const [min, max] = limits[element.binding];
-      if (text.length < min || text.length > max) return { error: `Invalid ${element.binding} length.` };
-      if (!CardDesign.textLayout(element, text).fits) return { error: 'A text box is too small. Enlarge it to fit its message.' };
+      if (text.length < min || text.length > max) return {
+        error: `Invalid ${element.binding} length.`
+      };
+      if (!CardDesign.textLayout(element, text).fits) return {
+        error: 'A text box is too small. Enlarge it to fit its message.'
+      };
       updates[element.binding] = text || null;
     }
   }
-  return { updates };
+  return {
+    updates
+  };
 }
 
-module.exports = { defaultDesign, retirementDesign, confirmationDesign, bridalShowerDesign, birthdayDesign, anniversaryDesign, babyShowerDesign, valuesForEvent, validateAndUpdates };
+module.exports = {
+  defaultDesign,
+  retirementDesign,
+  confirmationDesign,
+  bridalShowerDesign,
+  birthdayDesign,
+  anniversaryDesign,
+  babyShowerDesign,
+  valuesForEvent,
+  validateAndUpdates
+};

@@ -1,8 +1,13 @@
 'use strict';
 const PDFDocument = require('pdfkit');
 const fontkit = require('fontkit');
-const { formatDateTime, formatShortDateTime } = require('../utils/format');
-const { invitationSent } = require('./invitationStatsService');
+const {
+  formatDateTime,
+  formatShortDateTime
+} = require('../utils/format');
+const {
+  invitationSent
+} = require('./invitationStatsService');
 
 const regularFont = require.resolve('@expo-google-fonts/noto-sans/400Regular/NotoSans_400Regular.ttf');
 const boldFont = require.resolve('@expo-google-fonts/noto-sans/700Bold/NotoSans_700Bold.ttf');
@@ -37,51 +42,83 @@ function reportData(event, guests, previouslySent) {
 }
 
 function createPdfWriter(data) {
-  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, compress: false });
+  const doc = new PDFDocument({
+    size: 'A4',
+    layout: 'landscape',
+    margin: 36,
+    compress: false
+  });
   doc.registerFont('Report', regularFont);
   doc.registerFont('ReportBold', boldFont);
   const printable = (value) => Array.from(String(value ?? '')).map((character) => (
-    character === '\n' || font.hasGlyphForCodePoint(character.codePointAt(0))
-      ? character
-      : `[U+${character.codePointAt(0).toString(16).toUpperCase()}]`
+    character === '\n' || font.hasGlyphForCodePoint(character.codePointAt(0)) ?
+    character :
+    `[U+${character.codePointAt(0).toString(16).toUpperCase()}]`
   )).join('');
   const left = 36;
   const width = doc.page.width - 72;
   doc.fillColor('#244b38').font('ReportBold').fontSize(22).text('Event report', left, 36);
-  doc.fillColor('#17251d').fontSize(15).text(printable(data.name), { width });
+  doc.fillColor('#17251d').fontSize(15).text(printable(data.name), {
+    width
+  });
   doc.font('Report').fontSize(10).fillColor('#45554b')
-    .text(`${printable(data.category)}  |  ${printable(data.date)}`, { width })
-    .text(printable(data.venue), { width })
+    .text(`${printable(data.category)}  |  ${printable(data.date)}`, {
+      width
+    })
+    .text(printable(data.venue), {
+      width
+    })
     .moveDown(.5)
-    .text(`Guests added: ${data.total}     Invitations sent: ${data.invited}     Checked in: ${data.attended}`, { width })
-    .text('Invitations sent means accepted for sending by at least one provider, not confirmed delivery.', { width })
-    .text('SMS and WhatsApp show the current invitation status.', { width })
-    .text('Times shown in East Africa Time.', { width });
+    .text(`Guests added: ${data.total}     Invitations sent: ${data.invited}     Checked in: ${data.attended}`, {
+      width
+    })
+    .text('Invitations sent means accepted for sending by at least one provider, not confirmed delivery.', {
+      width
+    })
+    .text('SMS and WhatsApp show the current invitation status.', {
+      width
+    })
+    .text('Times shown in East Africa Time.', {
+      width
+    });
   if (data.ticketSales) {
     doc.moveDown(.35).font('ReportBold').fontSize(11).fillColor('#244b38').text('Ticket sales');
     doc.font('Report').fontSize(9).fillColor('#45554b')
-      .text(`Paid ticket revenue: TSh ${Number(data.ticketSales.grossRevenue || 0).toLocaleString('en-US')}`, { width });
+      .text(`Paid ticket revenue: TSh ${Number(data.ticketSales.grossRevenue || 0).toLocaleString('en-US')}`, {
+        width
+      });
     for (const tier of data.ticketSales.tiers) {
-      doc.text(`${printable(tier.name)} · TSh ${Number(tier.price).toLocaleString('en-US')} · ${tier.sold} sold · ${tier.reserved} reserved · ${tier.available} available`, { width });
+      doc.text(`${printable(tier.name)} · TSh ${Number(tier.price).toLocaleString('en-US')} · ${tier.sold} sold · ${tier.reserved} reserved · ${tier.available} available`, {
+        width
+      });
     }
   }
   if (data.announceSubstitutions || (data.rows || []).some((row) =>
-    Object.values(row).some((value) => Array.from(String(value ?? '')).some((character) =>
-      character !== '\n' && !font.hasGlyphForCodePoint(character.codePointAt(0)))))) {
-    doc.text('Unsupported characters are shown as Unicode code points in brackets.', { width });
+      Object.values(row).some((value) => Array.from(String(value ?? '')).some((character) =>
+        character !== '\n' && !font.hasGlyphForCodePoint(character.codePointAt(0)))))) {
+    doc.text('Unsupported characters are shown as Unicode code points in brackets.', {
+      width
+    });
   }
   doc.moveDown(.8);
   const columns = [
-    ['Guest', 'name', 148], ['Phone', 'phone', 90], ['Card', 'card', 44],
-    ['SMS', 'sms', 58], ['WhatsApp', 'whatsapp', 63], ['Invited', 'invited', 58],
-    ['Attendance', 'checkin', 95], ['Checked in at', 'checkedInAt', width - 556],
+    ['Guest', 'name', 148],
+    ['Phone', 'phone', 90],
+    ['Card', 'card', 44],
+    ['SMS', 'sms', 58],
+    ['WhatsApp', 'whatsapp', 63],
+    ['Invited', 'invited', 58],
+    ['Attendance', 'checkin', 95],
+    ['Checked in at', 'checkedInAt', width - 556],
   ];
   const tableHeader = () => {
     const top = doc.y;
     doc.rect(left, top, width, 25).fill('#e8f0ea');
     let x = left;
     for (const [label, , columnWidth] of columns) {
-      doc.fillColor('#244b38').font('ReportBold').fontSize(8).text(label, x + 4, top + 7, { width: columnWidth - 8 });
+      doc.fillColor('#244b38').font('ReportBold').fontSize(8).text(label, x + 4, top + 7, {
+        width: columnWidth - 8
+      });
       x += columnWidth;
     }
     doc.y = top + 25;
@@ -93,11 +130,14 @@ function createPdfWriter(data) {
     doc,
     writeRow(row) {
       const printableRow = Object.fromEntries(Object.entries({
-        ...row, invited: row.invited ? 'Yes' : 'No',
+        ...row,
+        invited: row.invited ? 'Yes' : 'No',
       }).map(([key, value]) => [key, printable(value)]));
       doc.font('Report').fontSize(8);
       const height = Math.max(22, ...columns.map(([, key, columnWidth]) =>
-        doc.heightOfString(printableRow[key], { width: columnWidth - 8 }) + 10));
+        doc.heightOfString(printableRow[key], {
+          width: columnWidth - 8
+        }) + 10));
       if (doc.y + height > doc.page.height - 36) {
         doc.addPage();
         tableHeader();
@@ -106,7 +146,9 @@ function createPdfWriter(data) {
       if (rowIndex % 2 === 1) doc.rect(left, top, width, height).fill('#f5f7f5');
       let x = left;
       for (const [, key, columnWidth] of columns) {
-        doc.fillColor('#17251d').font('Report').fontSize(8).text(printableRow[key], x + 4, top + 5, { width: columnWidth - 8 });
+        doc.fillColor('#17251d').font('Report').fontSize(8).text(printableRow[key], x + 4, top + 5, {
+          width: columnWidth - 8
+        });
         x += columnWidth;
       }
       doc.y = top + height;
@@ -130,4 +172,9 @@ function generatePdf(data) {
   });
 }
 
-module.exports = { reportData, reportRow, createPdfWriter, generatePdf };
+module.exports = {
+  reportData,
+  reportRow,
+  createPdfWriter,
+  generatePdf
+};

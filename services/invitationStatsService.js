@@ -1,12 +1,24 @@
 'use strict';
-const { Op, QueryTypes } = require('sequelize');
-const { sequelize, MessageJob } = require('../models');
+const {
+  Op,
+  QueryTypes
+} = require('sequelize');
+const {
+  sequelize,
+  MessageJob
+} = require('../models');
 
 async function previouslySentGuestIds(eventIds) {
   if (!eventIds.length) return new Set();
   const jobs = await MessageJob.findAll({
     attributes: ['guestId'],
-    where: { eventId: { [Op.in]: eventIds }, kind: 'INVITATION', status: 'COMPLETED' },
+    where: {
+      eventId: {
+        [Op.in]: eventIds
+      },
+      kind: 'INVITATION',
+      status: 'COMPLETED'
+    },
     group: ['guestId'],
     raw: true,
   });
@@ -31,10 +43,18 @@ async function invitedCounts(eventIds) {
        INNER JOIN guests AS g ON g.id = j.guestId AND g.eventId = j.eventId
        WHERE j.eventId IN (:eventIds) AND j.kind = 'INVITATION' AND j.status = 'COMPLETED'
      ) AS invitees
-     GROUP BY invitees.eventId`,
-    { replacements: { eventIds }, type: QueryTypes.SELECT }
+     GROUP BY invitees.eventId`, {
+      replacements: {
+        eventIds
+      },
+      type: QueryTypes.SELECT
+    }
   );
   return new Map(rows.map((row) => [Number(row.eventId), Number(row.count)]));
 }
 
-module.exports = { invitedCounts, invitationSent, previouslySentGuestIds };
+module.exports = {
+  invitedCounts,
+  invitationSent,
+  previouslySentGuestIds
+};

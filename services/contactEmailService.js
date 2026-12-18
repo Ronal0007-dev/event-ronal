@@ -1,5 +1,8 @@
 'use strict';
-const { getSmtpConfig, createSmtpTransport } = require('./passwordResetEmailService');
+const {
+  getSmtpConfig,
+  createSmtpTransport
+} = require('./passwordResetEmailService');
 
 const SUBJECTS = {
   'getting-started': 'Getting started',
@@ -9,10 +12,21 @@ const SUBJECTS = {
 };
 
 function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
 }
 
-async function sendContactEmail({ name, email, subject, message }) {
+async function sendContactEmail({
+  name,
+  email,
+  subject,
+  message
+}) {
   const config = getSmtpConfig();
   if (!config) {
     throw new Error('Contact email is not configured. Set SMTP_HOST, SMTP_PORT, and SMTP_FROM, plus SMTP_USER and SMTP_PASS when authentication is required.');
@@ -35,4 +49,7 @@ async function sendContactEmail({ name, email, subject, message }) {
   });
 }
 
-module.exports = { sendContactEmail, SUBJECTS };
+module.exports = {
+  sendContactEmail,
+  SUBJECTS
+};

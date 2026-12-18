@@ -1,14 +1,28 @@
 'use strict';
-const { getSmtpConfig, createSmtpTransport } = require('./passwordResetEmailService');
-const { appUrl } = require('./cardGeneratorService');
+const {
+  getSmtpConfig,
+  createSmtpTransport
+} = require('./passwordResetEmailService');
+const {
+  appUrl
+} = require('./cardGeneratorService');
 
 async function sendAccountEmail(to, subject, text) {
   const config = getSmtpConfig();
-  if (!config) throw Object.assign(new Error('Account email is not configured.'), { code: 'SMTP_NOT_CONFIGURED' });
+  if (!config) throw Object.assign(new Error('Account email is not configured.'), {
+    code: 'SMTP_NOT_CONFIGURED'
+  });
   const transporter = createSmtpTransport(config);
   try {
-    const result = await transporter.sendMail({ from: config.from, to, subject, text });
-    if (!result.accepted?.length) throw Object.assign(new Error('Email provider did not accept the recipient.'), { code: 'RECIPIENT_REJECTED' });
+    const result = await transporter.sendMail({
+      from: config.from,
+      to,
+      subject,
+      text
+    });
+    if (!result.accepted?.length) throw Object.assign(new Error('Email provider did not accept the recipient.'), {
+      code: 'RECIPIENT_REJECTED'
+    });
   } finally {
     transporter.close();
   }
@@ -17,8 +31,10 @@ async function sendAccountEmail(to, subject, text) {
 async function sendConfirmationEmail(user, token) {
   const base = new URL(appUrl());
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash ||
-      (process.env.NODE_ENV === 'production' && (base.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)))) {
-    throw Object.assign(new Error('APP_URL must be a publicly reachable HTTPS URL for account confirmation.'), { code: 'INVALID_APP_URL' });
+    (process.env.NODE_ENV === 'production' && (base.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)))) {
+    throw Object.assign(new Error('APP_URL must be a publicly reachable HTTPS URL for account confirmation.'), {
+      code: 'INVALID_APP_URL'
+    });
   }
   const url = `${appUrl()}/confirm-email?token=${encodeURIComponent(token)}`;
   await sendAccountEmail(
@@ -30,7 +46,9 @@ async function sendConfirmationEmail(user, token) {
 
 async function sendRegistrationNotification(user) {
   const recipient = String(process.env.REGISTRATION_NOTIFICATION_EMAIL || 'digify.event@gmail.com').trim();
-  if (!/^\S+@\S+\.\S+$/.test(recipient)) throw Object.assign(new Error('Registration notification email is invalid.'), { code: 'INVALID_NOTIFICATION_EMAIL' });
+  if (!/^\S+@\S+\.\S+$/.test(recipient)) throw Object.assign(new Error('Registration notification email is invalid.'), {
+    code: 'INVALID_NOTIFICATION_EMAIL'
+  });
   await sendAccountEmail(
     recipient,
     'New confirmed DigiFy account',
@@ -47,13 +65,15 @@ async function sendSignInNotification(user, method) {
 }
 
 async function sendSecurityNotification(user, permanent, recipient) {
-  const to = recipient === 'admin'
-    ? String(process.env.REGISTRATION_NOTIFICATION_EMAIL || 'digify.event@gmail.com').trim()
-    : user.email;
-  if (!/^\S+@\S+\.\S+$/.test(to)) throw Object.assign(new Error('Security notification email is invalid.'), { code: 'INVALID_NOTIFICATION_EMAIL' });
-  const action = permanent
-    ? 'The account is locked until an administrator unlocks it.'
-    : 'Sign-in is temporarily locked for five minutes.';
+  const to = recipient === 'admin' ?
+    String(process.env.REGISTRATION_NOTIFICATION_EMAIL || 'digify.event@gmail.com').trim() :
+    user.email;
+  if (!/^\S+@\S+\.\S+$/.test(to)) throw Object.assign(new Error('Security notification email is invalid.'), {
+    code: 'INVALID_NOTIFICATION_EMAIL'
+  });
+  const action = permanent ?
+    'The account is locked until an administrator unlocks it.' :
+    'Sign-in is temporarily locked for five minutes.';
   await sendAccountEmail(
     to,
     'DigiFy account security alert',
@@ -61,4 +81,9 @@ async function sendSecurityNotification(user, permanent, recipient) {
   );
 }
 
-module.exports = { sendConfirmationEmail, sendRegistrationNotification, sendSignInNotification, sendSecurityNotification };
+module.exports = {
+  sendConfirmationEmail,
+  sendRegistrationNotification,
+  sendSignInNotification,
+  sendSecurityNotification
+};
