@@ -21,7 +21,12 @@ const sharp = require('sharp');
 const QRCode = require('qrcode');
 const checkinController = require('../controllers/checkinController');
 
-const bookingCategories = ['movie', 'sports-marathon', 'comedy-show', 'music-concert'];
+const bookingCategories = ['movie', 'sports-marathon', 'comedy-show', 'music-concert', 'education', 'business'];
+
+function mockCategorySchema(t, categories = CardTemplate.CATEGORIES) {
+  const type = `ENUM(${categories.map((category) => `'${category}'`).join(',')})`;
+  t.mock.method(sequelize.getQueryInterface(), 'describeTable', async () => ({ category: { type } }));
+}
 
 test('public event discovery limits the landing page and filters paginated events', async (t) => {
   const sample = {
@@ -82,7 +87,7 @@ test('landing showcases ticket samples for ticketed event categories', async (t)
   let locals;
   await eventController.landing({ session: {} }, { render: (_view, values) => { locals = values; } });
   const html = pug.renderFile(path.join(__dirname, '..', 'views', 'landing.pug'), locals);
-  for (const category of bookingCategories) {
+  for (const category of bookingCategories.slice(0, 4)) {
     assert.match(html, new RegExp(`<a class="strip-ticket-card"[^>]*><img src="/img/showcase/${category}-ticket\\.jpg"`));
     assert.ok(!html.includes(`/img/showcase/${category}.jpg?v=4`));
     const image = await sharp(path.join(__dirname, '..', 'public', 'img', 'showcase', `${category}-ticket.jpg`)).metadata();
@@ -90,11 +95,35 @@ test('landing showcases ticket samples for ticketed event categories', async (t)
     assert.equal(image.height, 660);
   }
   assert.match(html, /class="strip-ticket-stack"[^>]*>[\s\S]*?music-concert-ticket\.jpg[\s\S]*?movie-ticket\.jpg[\s\S]*?class="strip-ticket-stack"[^>]*>[\s\S]*?comedy-show-ticket\.jpg[\s\S]*?sports-marathon-ticket\.jpg/);
+  assert.match(html, /category=education/);
+  assert.match(html, /category=business/);
   assert.doesNotMatch(html, /Tickets for every kind of event/);
   assert.match(html, /\/img\/showcase\/birthday\.jpg\?v=4/);
 });
 
+test('landing navigation retains section links and the invitation card hero', async (t) => {
+  t.mock.method(Event, 'findAll', async () => []);
+  let locals;
+  await eventController.landing({ session: {} }, { render: (_view, values) => { locals = values; } });
+  const html = pug.renderFile(path.join(__dirname, '..', 'views', 'landing.pug'), locals);
+  assert.match(html, /<details class="nav-more">/);
+  assert.match(html, /<details class="mobile-nav">/);
+  assert.match(html, /aria-label="More navigation links"/);
+  assert.match(html, /id="landingThemeToggle"[^>]*aria-label="Dark theme"/);
+  for (const section of ['latest-events', 'how', 'occasions', 'packages', 'about', 'delivery', 'contact']) {
+    assert.match(html, new RegExp(`href="#${section}"`));
+    assert.match(html, new RegExp(`id="${section}"`));
+  }
+  assert.match(html, /class="hero-stack"/);
+  for (const card of ['birthday', 'graduation', 'wedding']) {
+    assert.match(html, new RegExp(`/img/showcase/${card}\\.jpg\\?v=4`));
+  }
+  assert.match(html, /SAMPLE — ADMIT 2/);
+  assert.match(html, /href="#how"[^>]*>See how it works/);
+});
+
 test('ticket event cover uploads can be created, replaced and removed', async (t) => {
+  mockCategorySchema(t);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'event-cover-test-'));
   const files = ['first.png', 'next.png', 'bad.png'].map((name) => path.join(dir, name));
   t.after(async () => {
@@ -137,6 +166,7 @@ test('ticket event cover uploads can be created, replaced and removed', async (t
 });
 
 test('event creation accepts a cover and ticket logo together through the multipart route', async (t) => {
+  mockCategorySchema(t);
   const express = require('express');
   const app = express();
   app.use((req, _res, next) => { req.session = { userId: 1 }; next(); });
@@ -179,6 +209,7 @@ test('ticket event dashboards organize attendee records and ticket management', 
       smsProvider: 'log', waProvider: 'log', currentUserId: 1,
     });
     assert.match(html, /<header class="event-head has-cover"[^>]*><img src="\/uploads\/event-cover\.jpg" alt="Cover for Sample event">/);
+    assert.match(html, /<div class="event-head-details"><h1>Sample event<\/h1>[\s\S]*?<\/header><div class="frame" id="eventPage"[\s\S]*?<div class="event-actions"[^>]*>[\s\S]*?Edit event[\s\S]*?Delete event[\s\S]*?Open gate scanner[\s\S]*?Export CSV[\s\S]*?Download PDF report/);
     assert.match(html, /id="publicBookingAddress" href="\/e\/sample-event-1"/);
     assert.match(html, /id="issuedTicketPager"[^>]*hidden/);
     assert.match(html, /id="issuedTicketPrev"/);
@@ -329,7 +360,7 @@ test('opening an old ticket link regenerates the ticket before displaying it', a
     { render(view, locals) { result = { view, locals }; } },
   );
   assert.ok(written.buffer.length > 0);
-  assert.match(result.locals.cardUrl, /ticket-4-17-0-v4\.jpg$/);
+  assert.match(result.locals.cardUrl, /ticket-4-17-0-v8\.jpg$/);
   assert.equal(result.view, 'card');
 });
 
@@ -338,6 +369,143 @@ test('booking categories are valid Event and CardTemplate values', () => {
     assert.ok(CardTemplate.CATEGORIES.includes(category));
     assert.ok(Event.rawAttributes.category.values.includes(category));
   }
+});
+
+test('outdated category schema refuses new categories without saving an invalid event', async (t) => {
+  mockCategorySchema(t, CardTemplate.CATEGORIES.filter((category) => !['education', 'business'].includes(category)));
+  const saved = [];
+  t.mock.method(Event, 'create', async (values) => { saved.push(values); return { id: 8 }; });
+  const errors = [];
+  t.mock.method(console, 'error', (message) => errors.push(message));
+  const response = () => ({
+    status(code) { this.code = code; return this; },
+    json(body) { this.body = body; return this; },
+  });
+  const submit = async (category, extra = {}) => {
+    const res = response();
+    await eventController.createEvent({
+      session: { userId: 3 },
+      body: { category, eventName: 'Sample event', eventDate: '2027-06-15T19:00', venue: 'City Hall', ...extra },
+    }, res);
+    return res;
+  };
+  for (const category of ['education', 'business']) {
+    const res = await submit(category);
+    assert.equal(res.code, 503);
+    assert.match(res.body.message, /temporarily unavailable/i);
+  }
+  assert.equal(saved.length, 0);
+  assert.equal(errors.length, 2);
+  assert.equal((await submit('movie', { movieTitle: 'Film' })).code, 201);
+  assert.equal(saved[0].category, 'movie');
+});
+
+test('an event with an invalid stored category shows a helpful error', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const result = {
+    status(code) { this.code = code; return this; },
+    render(view, locals) { this.view = view; this.locals = locals; return this; },
+  };
+  await eventController.showEvent({ event: { id: 19, category: '' } }, result);
+  assert.equal(result.code, 409);
+  assert.equal(result.view, 'error');
+  assert.match(result.locals.message, /contact the administrator/i);
+});
+
+test('educational and business events support creation, editing and ticket artwork', async (t) => {
+  mockCategorySchema(t);
+  const saved = [];
+  t.mock.method(Event, 'create', async (values) => { saved.push(values); return { id: 8 }; });
+  t.mock.method(Event, 'findByPk', async () => null);
+  t.mock.method(MessageJob, 'count', async () => 0);
+  const response = () => ({
+    status(code) { this.code = code; return this; },
+    json(body) { this.body = body; return this; },
+  });
+  for (const category of ['education', 'business']) {
+    const body = {
+      category, eventName: 'Professional Forum', eventDate: '2027-06-15T19:00', venue: 'City Hall',
+      topic: 'Leadership', speakers: 'Guest speaker', eventFormat: 'Workshop',
+      ticketDesign: 'corporate', ticketColor: '#375534',
+    };
+    const created = response();
+    await eventController.createEvent({ body, session: { userId: 3 } }, created);
+    assert.equal(created.code, 201);
+    assert.match(saved.at(-1).publicBookingToken, /^[a-f0-9]{64}$/);
+    assert.deepEqual(saved.at(-1).bookingDetails, { topic: 'Leadership', speakers: 'Guest speaker', eventFormat: 'Workshop', ticketDesign: 'corporate' });
+    const event = { ...saved.at(-1), id: 8, async update(values) { Object.assign(this, values); } };
+    const updated = response();
+    await eventController.updateEvent({ event, body: { ...body, topic: 'New topic' } }, updated);
+    assert.equal(updated.body.ok, true);
+    assert.equal(event.bookingDetails.topic, 'New topic');
+    const svg = ticketSvg({
+      booking: { source: 'SAMPLE', reference: 'SAMPLE' },
+      guest: { guestName: 'Guest' }, event: { ...event, eventDate: new Date(), bookingDetails: event.bookingDetails },
+      tier: { name: 'Standard' },
+    });
+    assert.match(svg, category === 'education' ? />EDUCATION</ : />BUSINESS</);
+    assert.match(svg, /New topic/);
+    assert.equal(parseBookingDetails(category, {}).error, null);
+    assert.match(parseBookingDetails(category, { topic: 'x'.repeat(161) }).error, /topic/i);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('educational and business events use public booking and ticket tiers', async (t) => {
+  const guestController = require('../controllers/guestController');
+  let event;
+  t.mock.method(Event, 'findOne', async () => event);
+  t.mock.method(TicketTier, 'findAll', async () => []);
+  t.mock.method(TicketTier, 'create', async (values) => ({ ...values, id: 2, soldCount: 0, reservedCount: 0, active: true }));
+  const response = () => ({
+    status(code) { this.code = code; return this; },
+    json(body) { this.body = body; return this; },
+    render(view, locals) { this.view = view; this.locals = locals; return this; },
+  });
+  for (const category of ['education', 'business']) {
+    event = {
+      id: 8, eventName: 'Professional Forum', category, status: 'ACTIVE', publicBookingToken: 'token',
+      eventDate: new Date('2027-06-15'), venue: 'City Hall', bookingDetails: { topic: 'Leadership' },
+    };
+    const tier = response();
+    await bookingController.createTier({ event, body: { name: 'Standard', price: '10000', capacity: '20' } }, tier);
+    assert.equal(tier.code, 201);
+    assert.equal(tier.body.tier.price, 10000);
+    const publicPage = response();
+    await bookingController.showPublicBooking({ params: { token: 'token' }, headers: {}, socket: {} }, publicPage);
+    assert.equal(publicPage.view, 'public-booking');
+    assert.equal(publicPage.locals.event.ticketCategory, category);
+    assert.equal(publicPage.locals.event.details[0].value, 'Leadership');
+    const invitation = response();
+    await guestController.add({ event, body: {} }, invitation);
+    assert.equal(invitation.code, 409);
+  }
+});
+
+test('ticket category migration preserves existing enum values and rejects unexpected schemas', async (t) => {
+  const { migrateTicketCategories } = require('../scripts/migrateTicketCategories');
+  const query = sequelize.getQueryInterface();
+  const old = bookingCategories.slice(0, 4);
+  const prior = CardTemplate.CATEGORIES.filter((category) => !['education', 'business'].includes(category));
+  const enumType = (values) => `ENUM(${values.map((value) => `'${value}'`).join(',')})`;
+  const columns = {
+    events: { category: { type: enumType(prior), allowNull: false, defaultValue: null } },
+    card_templates: { category: { type: enumType(prior), allowNull: false, defaultValue: null } },
+  };
+  assert.ok(old.every((category) => prior.includes(category)));
+  const changes = [];
+  t.mock.method(sequelize, 'getDialect', () => 'mysql');
+  t.mock.method(query, 'describeTable', async (table) => columns[table]);
+  t.mock.method(query, 'changeColumn', async (table, field, definition) => {
+    changes.push([table, field]);
+    columns[table].category.type = enumType(definition.type.values);
+  });
+  await migrateTicketCategories();
+  assert.deepEqual(changes, [['events', 'category'], ['card_templates', 'category']]);
+  await migrateTicketCategories();
+  assert.equal(changes.length, 2);
+  columns.card_templates.category.type = "ENUM('unexpected')";
+  await assert.rejects(migrateTicketCategories(), /card_templates\.category/);
 });
 
 test('ticket inventory and booking amounts use BIGINT columns', () => {
@@ -463,6 +631,8 @@ test('ticket events keep their type-specific information structured', () => {
     'sports-marathon': { distance: '10 km', route: 'City centre', cutoffTime: '4 hours' },
     'comedy-show': { performers: 'A. Comedian', ageRestriction: '18+', showDuration: '90 minutes' },
     'music-concert': { performers: 'The Band', genre: 'Afro-pop', doorsOpen: '6:00 PM' },
+    education: { topic: 'Digital skills', speakers: 'Facilitator', eventFormat: 'Workshop' },
+    business: { topic: 'Entrepreneurship', speakers: 'Business leader', eventFormat: 'Conference' },
   };
   for (const category of bookingCategories) {
     const parsed = parseBookingDetails(category, samples[category]);
@@ -489,7 +659,7 @@ test('ticket renderer creates a landscape QR ticket with event-specific content'
     tier: { name: 'Premium' },
   };
   const svg = ticketSvg(input);
-  for (const value of ['Outdoor Film Night', 'GREAT', 'PG-13', '2h 10m', 'Attendee Example', 'Premium']) {
+  for (const value of ['The Great Film', 'PG-13', '2h 10m', 'Attendee Example', 'Premium']) {
     assert.ok(svg.includes(value), `ticket should include ${value}`);
   }
   const image = await renderTicket(input);
@@ -498,7 +668,72 @@ test('ticket renderer creates a landscape QR ticket with event-specific content'
   assert.equal(metadata.height, 660);
 });
 
+test('movie tickets headline the film title and other tickets retain the event name', () => {
+  const input = {
+    booking: { id: 17, reference: 'BOOKING-TEST', source: 'SAMPLE' },
+    guest: { guestName: 'Attendee' },
+    event: {
+      id: 4, category: 'movie', eventName: 'Festival Night',
+      description: 'A special screening.',
+      bookingDetails: { movieTitle: 'Feature Film', language: 'English', rating: 'PG-13', runtime: '2 hours' }, venue: 'City Hall',
+    },
+    tier: { name: 'Standard' },
+  };
+  const heading = (svg) => [...svg.matchAll(/<text x="920"[^>]*font-size="(?!22")[^"]+"[^>]*>([^<]*)<\/text>/g)]
+    .map((match) => match[1]).join(' ');
+  const movie = ticketSvg(input);
+  assert.match(movie, /<title>Feature Film - event ticket<\/title>/);
+  assert.equal(heading(movie), 'FEATURE FILM');
+  assert.match(movie, /data-ticket-artwork="movie"/);
+  assert.doesNotMatch(movie, /data-ticket-detail="(?:Film title|About the event)"/);
+  for (const label of ['Language', 'Age rating', 'Runtime']) {
+    assert.ok(movie.includes(`data-ticket-detail="${label}"`));
+  }
+  input.event.bookingDetails.movieTitle = '';
+  assert.equal(heading(ticketSvg(input)), 'FESTIVAL NIGHT');
+  input.event.category = 'music-concert';
+  input.event.bookingDetails.movieTitle = 'Feature Film';
+  const music = ticketSvg(input);
+  assert.equal(heading(music), 'FESTIVAL NIGHT');
+  assert.match(music, /data-ticket-detail="About the event"/);
+});
+
+test('ticket details wrap long words and shorten dense content without hiding fields', async () => {
+  const topic = 'Learning'.repeat(10);
+  const speakers = 'Facilitator'.repeat(7);
+  const input = {
+    booking: { id: 17, reference: 'BOOKING-TEST', source: 'SAMPLE', amount: 0 },
+    guest: { guestName: 'Attendee Example' },
+    event: {
+      category: 'education', eventName: 'Educational workshop', eventDate: new Date('2027-06-15T16:00:00Z'),
+      venue: 'City Hall', bookingDetails: { topic, speakers, eventFormat: 'Workshop' },
+    },
+    tier: { name: 'Standard' },
+  };
+  const detailValues = (svg) => Object.fromEntries([...svg.matchAll(/<g data-ticket-detail="([^"]+)">([\s\S]*?)<\/g>/g)].map((match) => [
+    match[1], [...match[2].matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].slice(1).map((text) => text[1]).join(''),
+  ]));
+  const values = detailValues(ticketSvg(input));
+  assert.equal(values.Topic, topic);
+  assert.equal(values['Speakers or facilitators'], speakers);
+  assert.equal(values.Format, 'Workshop');
+  input.event.bookingDetails = { topic: 'W'.repeat(160), speakers: 'W'.repeat(255), eventFormat: 'W'.repeat(80) };
+  input.event.description = 'D'.repeat(2000);
+  const svg = ticketSvg(input);
+  const dense = detailValues(svg);
+  assert.match(svg, /<g data-ticket-artwork="education"[^>]*>[\s\S]*?<path/);
+  for (const label of ['Topic', 'Speakers or facilitators', 'Format', 'About the event']) {
+    assert.ok(dense[label].length > 1, `${label} remains visible`);
+  }
+  assert.ok(Object.values(dense).some((value) => value.endsWith('…')));
+  const image = await renderTicket(input);
+  const metadata = await sharp(image).metadata();
+  assert.equal(metadata.width, 1800);
+  assert.equal(metadata.height, 660);
+});
+
 test('ticket design and colour are saved for all booking categories', async (t) => {
+  mockCategorySchema(t);
   const saved = [];
   t.mock.method(Event, 'create', async (values) => {
     saved.push(values);
@@ -531,7 +766,7 @@ test('ticket design and colour are saved for all booking categories', async (t) 
   }
   assert.equal((await submit('movie', { ticketDesign: 'unknown' })).code, 422);
   assert.equal((await submit('movie', { ticketColor: 'red' })).code, 422);
-  assert.equal(saved.length, 4);
+  assert.equal(saved.length, bookingCategories.length);
 });
 
 test('ticket previews use the chosen artwork and colour with a non-entry QR code', async (t) => {
@@ -611,6 +846,7 @@ test('public booking shows the selected ticket sample and colour', async (t) => 
   assert.match(html, /src="\/uploads\/cover.png"/);
   assert.match(html, /class="public-event-hero"/);
   assert.match(html, /class="frame public-event-hero-content"[\s\S]*?<h1>Concert<\/h1>/);
+  assert.match(html, /class="public-event-hero-details"[^>]*>[\s\S]*?<h1>Concert<\/h1>/);
   assert.match(html, /class="public-ticket-panel"/);
 });
 
@@ -620,6 +856,8 @@ test('public event brief highlights the available details for each event categor
     ['sports-marathon', 'Race &amp; sport details', { distance: '21 km', route: 'Coastal Road', cutoffTime: '4 hours' }],
     ['comedy-show', 'On the bill', { performers: 'A. Comedian', ageRestriction: '18+', showDuration: '90 minutes' }],
     ['music-concert', 'The lineup', { performers: 'The Band', genre: 'Afro-pop', doorsOpen: '6:00 PM' }],
+    ['education', 'What you will learn', { topic: 'Digital skills', speakers: 'A. Facilitator', eventFormat: 'Workshop' }],
+    ['business', 'About the event', { topic: 'Entrepreneurship', speakers: 'A. Speaker', eventFormat: 'Conference' }],
   ];
   const event = {
     name: 'Sample event', category: 'Event', description: 'Join us for the event.',
@@ -699,6 +937,9 @@ test('standard, VIP and custom ticket prices can be created and shown to attende
 });
 
 test('test payments issue unpaid tickets once, retry generation, and never bypass in production', async (t) => {
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'writeFile', async () => {});
+  t.mock.method(fs, 'unlink', async () => {});
   const keys = ['NODE_ENV', 'TICKET_TEST_PAYMENTS', 'SPLASHPAY_API_KEY', 'SPLASHPAY_API_SECRET', 'SPLASHPAY_WEBHOOK_SECRET'];
   const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   t.after(() => keys.forEach((key) => {
@@ -838,6 +1079,20 @@ test('every ticket design keeps the master layout, adapts art to the event and s
     const svg = ticketSvg(base('music-concert', design));
     assert.match(svg, /ADMISSION NO\. 0000 0000 0005/);
     assert.match(svg, /M1230 66V594/);
+    for (const [category, expected, details] of [
+      ['education', 'education', { topic: 'A'.repeat(160), speakers: 'B'.repeat(255), eventFormat: 'Workshop' }],
+      ['business', 'business', { topic: 'Business', speakers: 'Speaker' }],
+      ['music-concert', 'music', { performers: 'Artist' }],
+      ['comedy-show', 'comedy', { performers: 'Comedian' }],
+      ['movie', 'movie', { movieTitle: 'Film' }],
+      ['sports-marathon', 'running', { distance: '10 km' }],
+      ['sports-marathon', 'football', { distance: 'Football' }],
+      ['sports-marathon', 'basketball', { distance: 'Basketball' }],
+      ['sports-marathon', 'boxing', { distance: 'Boxing' }],
+      ['sports-marathon', 'cycling', { distance: 'Cycling' }],
+    ]) {
+      assert.match(ticketSvg(base(category, design, details)), new RegExp(`<g data-ticket-artwork="${expected}"[^>]*>`));
+    }
   }
   assert.equal(sportKey({ category: 'sports-marathon', bookingDetails: { distance: 'Boxing night' } }), 'boxing');
   assert.equal(sportKey({ category: 'sports-marathon', bookingDetails: { distance: '10 km' } }), 'running');

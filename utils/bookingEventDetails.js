@@ -23,7 +23,18 @@ const BOOKING_CATEGORY_FIELDS = {
     { name: 'genre', label: 'Music genre', maxLength: 100 },
     { name: 'doorsOpen', label: 'Doors open', maxLength: 80 },
   ],
+  education: [
+    { name: 'topic', label: 'Topic', maxLength: 160 },
+    { name: 'speakers', label: 'Speakers or facilitators', maxLength: 255 },
+    { name: 'eventFormat', label: 'Format', maxLength: 80 },
+  ],
+  business: [
+    { name: 'topic', label: 'Topic', maxLength: 160 },
+    { name: 'speakers', label: 'Speakers or hosts', maxLength: 255 },
+    { name: 'eventFormat', label: 'Format', maxLength: 80 },
+  ],
 };
+const BOOKING_CATEGORIES = new Set(Object.keys(BOOKING_CATEGORY_FIELDS));
 
 function parseBookingDetails(category, body = {}) {
   const fields = BOOKING_CATEGORY_FIELDS[category];
@@ -48,4 +59,4 @@ function formatBookingDetails(category, details = {}) {
     .map((field) => ({ label: field.label, value: details[field.name] }));
 }
 
-module.exports = { BOOKING_CATEGORY_FIELDS, parseBookingDetails, formatBookingDetails };
+module.exports = { BOOKING_CATEGORIES, BOOKING_CATEGORY_FIELDS, parseBookingDetails, formatBookingDetails };

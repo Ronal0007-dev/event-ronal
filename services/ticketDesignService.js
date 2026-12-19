@@ -1,6 +1,8 @@
 ﻿'use strict';
 const { formatBookingDetails } = require('../utils/bookingEventDetails');
 const { formatEventTime } = require('../utils/format');
+const { wrapTextToWidth } = require('../utils/textLayout');
+const fontkit = require('fontkit');
 
 // Master layout (all designs share it): main section on the left, perforation, detachable stub on the right.
 const WIDTH = 1800;
@@ -24,16 +26,22 @@ const CATEGORY_LABELS = {
   'sports-marathon': 'MARATHON',
   'comedy-show': 'COMEDY',
   'music-concert': 'CONCERT',
+  education: 'EDUCATION',
+  business: 'BUSINESS',
 };
 const CATEGORY_SECONDARY = {
   movie: '#E9C46A',
   'sports-marathon': '#FFD23F',
   'comedy-show': '#FFD23F',
   'music-concert': '#FFC83D',
+  education: '#E9C46A',
+  business: '#E9C46A',
 };
 const FONT = 'Arial, Helvetica, sans-serif';
 const HEAVY = '"Arial Black", Impact, Arial, Helvetica, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
+const detailFont = fontkit.openSync(require.resolve('@expo-google-fonts/noto-sans/700Bold/NotoSans_700Bold.ttf'));
+const glyphWidths = new Map();
 
 const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
@@ -43,25 +51,68 @@ const toHex = (values) => `#${values.map((v) => Math.round(Math.max(0, Math.min(
 const shade = (hex, factor) => toHex(rgb(hex).map((v) => v * factor));
 const mix = (a, b, t) => toHex(rgb(a).map((v, i) => v * (1 - t) + rgb(b)[i] * t));
 
-function wrapText(value, limit, maxLines) {
-  const words = String(value || '').trim().split(/\s+/).filter(Boolean);
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (next.length > limit && line) {
-      lines.push(line);
-      line = word;
-      if (lines.length === maxLines) break;
-    } else {
-      line = next;
+function measureTicketText(value, size) {
+  const width = Array.from(value).reduce((sum, character) => {
+    const code = character.codePointAt(0);
+    if (glyphWidths.has(code)) return sum + glyphWidths.get(code);
+    const glyph = detailFont.glyphForCodePoint(code);
+    const advance = glyph.id === 0 ? Math.max(glyph.advanceWidth, detailFont.unitsPerEm) : glyph.advanceWidth;
+    if (glyphWidths.size < 4096) glyphWidths.set(code, advance);
+    return sum + advance;
+  }, 0);
+  return width * size / detailFont.unitsPerEm * 1.2;
+}
+
+function shortenLines(lines, maxLines, width, size) {
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  const chars = Array.from(kept[kept.length - 1].replace(/[.…]+$/, ''));
+  while (chars.length && measureTicketText(`${chars.join('')}…`, size) > width) chars.pop();
+  kept[kept.length - 1] = `${chars.join('').trimEnd()}…`;
+  return kept;
+}
+
+function fitTicketText(value, width, size, maxLines = 1) {
+  return shortenLines(wrapTextToWidth(value, size, width, measureTicketText), maxLines, width, size);
+}
+
+function ticketDetailLayout(fields) {
+  const width = 520;
+  const maxHeight = 250;
+  let size = 22;
+  let wrapped;
+  let lineHeight;
+  for (; size >= 16; size -= 2) {
+    lineHeight = size + 4;
+    wrapped = fields.map(({ value }) => wrapTextToWidth(value, size, width, measureTicketText));
+    if (fields.length * 28 + wrapped.reduce((sum, lines) => sum + lines.length * lineHeight, 0) <= maxHeight) break;
+  }
+  if (size < 16) {
+    size = 16;
+    lineHeight = size + 4;
+    wrapped = fields.map(({ value }) => wrapTextToWidth(value, size, width, measureTicketText));
+    let remaining = Math.floor((maxHeight - fields.length * 28) / lineHeight) - fields.length;
+    const limits = fields.map(() => 1);
+    while (remaining > 0) {
+      let advanced = false;
+      for (let i = 0; i < fields.length && remaining > 0; i += 1) {
+        if (limits[i] < wrapped[i].length) {
+          limits[i] += 1;
+          remaining -= 1;
+          advanced = true;
+        }
+      }
+      if (!advanced) break;
     }
+    wrapped = wrapped.map((lines, index) => shortenLines(lines, limits[index], width, size));
   }
-  if (line && lines.length < maxLines) lines.push(line);
-  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
-    lines[maxLines - 1] = `${lines[maxLines - 1].replace(/[.…]*$/, '')}…`;
-  }
-  return lines;
+  let y = 273;
+  const entries = fields.map((field, index) => {
+    const entry = { ...field, y, lines: wrapped[index] };
+    y += 28 + entry.lines.length * lineHeight;
+    return entry;
+  });
+  return { entries, size, lineHeight };
 }
 
 function text(value, x, y, size, fill, { weight = 400, anchor = 'start', font = FONT, extra = '' } = {}) {
@@ -87,6 +138,15 @@ function microphone(x, y, angle, c) {
 }
 
 const ILLUSTRATIONS = {
+  education: (c) => `
+    <path d="M75 85q85-45 170 0v135q-85-45-170 0zM245 85q85-45 170 0v135q-85-45-170 0z" fill="${c.w}" stroke="${c.ink}" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M245 85v135M105 115q55-20 110 0M105 150q55-20 110 0M275 115q55-20 110 0M275 150q55-20 110 0" fill="none" stroke="${c.ink}" stroke-width="5"/>
+    <path d="M360 35l75-30 75 30-75 30z" fill="${c.s}" stroke="${c.ink}" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M395 53v25q40 27 80 0V53M510 35v55" fill="none" stroke="${c.ink}" stroke-width="6"/>`,
+  business: (c) => `
+    <rect x="95" y="75" width="330" height="160" rx="18" fill="${c.w}" stroke="${c.ink}" stroke-width="7"/>
+    <path d="M200 75V55q0-20 20-20h80q20 0 20 20v20M95 145q165 52 330 0M245 157h30v22h-30z" fill="none" stroke="${c.ink}" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M350 50l35-22 35 22" fill="none" stroke="${c.s}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`,
   music: (c) => {
     const drum = (x, y, rotate, scale) => `<g transform="translate(${x} ${y}) rotate(${rotate}) scale(${scale})">
       <path d="M-78 0C-78 20-60 150-48 150h96c12 0 30-130 30-150z" fill="${c.d}" stroke="${c.ink}" stroke-width="5"/>
@@ -159,6 +219,7 @@ const ILLUSTRATIONS = {
 };
 
 function sportKey(event) {
+  if (event.category === 'education' || event.category === 'business') return event.category;
   if (event.category === 'music-concert') return 'music';
   if (event.category === 'comedy-show') return 'comedy';
   if (event.category === 'movie') return 'movie';
@@ -219,14 +280,13 @@ function admissionNumber(booking) {
 
 function titleLayout(name) {
   const upper = String(name || 'Your event').toUpperCase();
-  let lines = [];
-  for (const limit of [10, 12, 14, 18, 24]) {
-    lines = wrapText(upper, limit, 3);
-    if (!lines.some((line) => line.endsWith('…'))) break;
+  for (let size = 72; size >= 32; size -= 2) {
+    const lines = wrapTextToWidth(upper, size, 430, measureTicketText);
+    if (lines.length === 1 || (lines.length === 2 && size <= 62) || (lines.length === 3 && size <= 42)) {
+      return { lines, size };
+    }
   }
-  const longest = Math.max(...lines.map((line) => line.length), 1);
-  const size = Math.max(34, Math.min(84, Math.floor(470 / (longest * 0.7))));
-  return { lines, size };
+  return { lines: fitTicketText(upper, 430, 32, 3), size: 32 };
 }
 
 function priceLabel(booking) {
@@ -244,39 +304,44 @@ function ticketSvg({ booking, guest, event, tier }) {
   if (!/^#[0-9a-f]{6}$/.test(accent)) throw new Error('Invalid ticket colour.');
   const c = styleFor(design, accent, CATEGORY_SECONDARY[event.category] || '#E9C46A');
   const canvas = '#EFEDE6';
-  const illustration = ILLUSTRATIONS[sportKey(event)](c);
+  const artwork = sportKey(event);
+  const illustration = ILLUSTRATIONS[artwork](c);
   const details = event.bookingDetails || {};
   const date = event.eventDate
     ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Dar_es_Salaam', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(event.eventDate)).toUpperCase()
     : '';
   const time = event.eventDate ? formatEventTime(event.eventDate) : '';
-  const venue = wrapText(event.venue, 36, 1)[0] || '';
-  const address = wrapText(event.venueAddress, 36, 1)[0] || '';
+  const venue = fitTicketText(event.venue, 520, 20)[0] || '';
+  const address = fitTicketText(event.venueAddress, 520, 18)[0] || '';
   const isMovie = event.category === 'movie';
-  const extras = formatBookingDetails(event.category, details)
-    .filter(({ label }) => !isMovie || !['Film title', 'Age rating'].includes(label))
-    .slice(0, 4)
-    .map(({ label, value }, index) => {
-      const x = 90 + (index % 2) * 290;
-      const y = 276 + Math.floor(index / 2) * 52;
-      return `${text(label.toUpperCase(), x, y, 13, c.muted, { weight: 700 })}${text(wrapText(value, 20, 1)[0], x, y + 22, 18, c.text, { weight: 700 })}`;
-    }).join('');
-  const { lines, size } = titleLayout(isMovie && details.movieTitle ? details.movieTitle : event.eventName);
-  const blockHeight = lines.length * size * 1.05;
-  const titleTop = 300 - blockHeight / 2 + size * 0.85;
-  const stroke = c.titleStroke ? `stroke="${c.titleStroke}" stroke-width="${c.strokeWidth}" stroke-linejoin="round" paint-order="stroke"` : '';
-  const title = lines.map((line, index) => text(line, 920, Math.round(titleTop + index * size * 1.05), size, c.titleFill, { weight: 900, anchor: 'middle', font: c.titleFont, extra: stroke })).join('');
-  const pillY = Math.min(500, Math.round(300 + blockHeight / 2 + 30));
+  const fields = formatBookingDetails(event.category, details)
+    .filter(({ label }) => !isMovie || label !== 'Film title');
+  if (!isMovie && event.description) fields.push({ label: 'About the event', value: event.description });
+  const detailLayout = ticketDetailLayout(fields);
+  const extras = detailLayout.entries.map(({ label, y, lines }) => (
+    `<g data-ticket-detail="${escapeXml(label)}">${text(label.toUpperCase(), 90, y, 13, c.muted, { weight: 700 })}` +
+    lines.map((line, index) => text(line, 90, y + 26 + index * detailLayout.lineHeight, detailLayout.size, c.text, { weight: 700 })).join('') +
+    '</g>'
+  )).join('');
+  const titleName = isMovie && typeof details.movieTitle === 'string' && details.movieTitle.trim()
+    ? details.movieTitle.trim()
+    : event.eventName;
+  const { lines, size } = titleLayout(titleName);
+  const blockHeight = lines.length * size * 1.6;
+  const titleTop = 245 - blockHeight / 2 + size * 1.1;
+  const stroke = c.titleStroke ? `stroke="${c.titleStroke}" stroke-width="${Math.min(c.strokeWidth, Math.max(2, Math.floor(size * .1)))}" stroke-linejoin="round" paint-order="stroke"` : '';
+  const title = lines.map((line, index) => text(line, 920, Math.round(titleTop + index * size * 1.6), size, c.titleFill, { weight: 900, anchor: 'middle', font: c.titleFont, extra: stroke })).join('');
+  const pillY = Math.round(245 + blockHeight / 2 + 14);
   const label = CATEGORY_LABELS[event.category] || 'EVENT';
-  const rating = (wrapText(details.rating, 8, 1)[0] || 'PG').toUpperCase();
-  const attendee = wrapText(guest.guestName, 30, 1)[0] || 'Ticket holder';
-  const tierName = wrapText(tier.name, 24, 1)[0] || 'Standard';
+  const rating = (fitTicketText(details.rating, 115, 24)[0] || 'PG').toUpperCase();
+  const attendee = fitTicketText(guest.guestName, 430, 24)[0] || 'Ticket holder';
+  const tierName = fitTicketText(tier.name, 480, 15)[0] || 'Standard';
   const price = priceLabel(booking);
   const stubBg = c.stubBg || c.bg;
   const edge = Array.from({ length: 24 }, (_, i) => 50 + i * 24).map((y) =>
     `<circle cx="${TICKET.x}" cy="${y}" r="6" fill="${canvas}"/><circle cx="${TICKET.x + TICKET.w}" cy="${y}" r="6" fill="${canvas}"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
-    <title>${escapeXml(event.eventName)} - event ticket</title>
+    <title>${escapeXml(titleName)} - event ticket</title>
     <defs>${c.defs || ''}<clipPath id="ticketShape"><rect x="${TICKET.x}" y="${TICKET.y}" width="${TICKET.w}" height="${TICKET.h}" rx="20"/></clipPath></defs>
     <rect width="${WIDTH}" height="${HEIGHT}" fill="${canvas}"/>
     <rect x="${TICKET.x + 8}" y="${TICKET.y + 10}" width="${TICKET.w}" height="${TICKET.h}" rx="20" fill="${shade(accent, 0.38)}" opacity=".45"/>
@@ -284,7 +349,7 @@ function ticketSvg({ booking, guest, event, tier }) {
       <rect x="${TICKET.x}" y="${TICKET.y}" width="${TICKET.w}" height="${TICKET.h}" fill="${c.bg}"/>
       ${c.pattern}
       ${stubBg !== c.bg ? `<rect x="${DIVIDER_X}" y="${TICKET.y}" width="${TICKET.x + TICKET.w - DIVIDER_X}" height="${TICKET.h}" fill="${stubBg}"/>` : ''}
-      <g transform="translate(55 342) scale(.82)">${illustration}</g>
+      <g data-ticket-artwork="${artwork}" transform="translate(800 414) scale(.44)">${illustration}</g>
     </g>
     ${edge}
     <circle cx="${DIVIDER_X}" cy="${TICKET.y}" r="26" fill="${canvas}"/><circle cx="${DIVIDER_X}" cy="${TICKET.y + TICKET.h}" r="26" fill="${canvas}"/>
@@ -297,12 +362,12 @@ function ticketSvg({ booking, guest, event, tier }) {
     <rect x="${920 - 110}" y="${pillY}" width="220" height="44" rx="22" fill="${c.pill}"/>${text(label, 920, pillY + 30, 22, c.pillText, { weight: 800, anchor: 'middle', font: HEAVY })}
     ${isMovie ? `<rect x="1050" y="${pillY}" width="${Math.max(80, Math.min(8, rating.length) * 18 + 36)}" height="44" rx="10" fill="none" stroke="${c.titleFill}" stroke-width="4"/>${text(rating, 1050 + Math.max(80, Math.min(8, rating.length) * 18 + 36) / 2, pillY + 31, 24, c.titleFill, { weight: 900, anchor: 'middle', font: HEAVY })}` : ''}
     <circle cx="1130" cy="104" r="54" fill="${c.s}" stroke="${c.ink}" stroke-width="4"/>
-    ${text('PRICE', 1130, price.badge[1] ? 82 : 100, 13, '#1B1B1B', { weight: 700, anchor: 'middle' })}
+    ${text('PRICE', 1130, price.badge[1] ? 74 : 82, 13, '#1B1B1B', { weight: 700, anchor: 'middle' })}
     ${price.badge[1]
     ? `${text(price.badge[0], 1130, 100, 16, '#1B1B1B', { weight: 800, anchor: 'middle' })}${text(price.badge[1], 1130, 124, price.badge[1].length > 7 ? 17 : price.badge[1].length > 5 ? 20 : 24, '#1B1B1B', { weight: 900, anchor: 'middle', font: HEAVY })}`
     : text(price.badge[0], 1130, 118, 20, '#1B1B1B', { weight: 900, anchor: 'middle', font: HEAVY })}
-    ${text('ATTENDEE', 90, 552, 13, c.muted, { weight: 700 })}${text(attendee, 90, 580, 24, c.text, { weight: 800 })}
-    ${text(`${event.category === 'sports-marathon' ? 'DISTANCE' : 'TIER'} · ${tierName}`, 560, 552, 15, c.muted, { weight: 700 })}${text(price.full, 560, 580, 20, c.text, { weight: 800 })}
+    ${text('ATTENDEE', 90, 545, 13, c.muted, { weight: 700 })}${text(attendee, 90, 585, 24, c.text, { weight: 800 })}
+    ${text(`${event.category === 'sports-marathon' ? 'DISTANCE' : 'TIER'} · ${tierName}`, 560, 545, 15, c.muted, { weight: 700 })}${text(price.full, 560, 585, 20, c.text, { weight: 800 })}
     <rect x="1350" y="90" width="300" height="345" rx="22" fill="#FFFFFF"/>
     ${text('ADMIT ONE', 1500, 412, 24, '#111111', { weight: 800, anchor: 'middle' })}
     <rect x="${LOGO_BOX.x}" y="${LOGO_BOX.y}" width="${LOGO_BOX.w}" height="${LOGO_BOX.h}" rx="16" fill="#FFFFFF"/>

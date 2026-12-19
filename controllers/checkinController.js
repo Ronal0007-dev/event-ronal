@@ -12,6 +12,8 @@ const TICKET_CATEGORY_LABELS = {
   'sports-marathon': 'Sports & marathon',
   'comedy-show': 'Comedy show',
   'music-concert': 'Music concert',
+  education: 'Educational event',
+  business: 'Business event',
 };
 
 /** Accepts either a bare token or the full verification URL that is encoded in the QR. */

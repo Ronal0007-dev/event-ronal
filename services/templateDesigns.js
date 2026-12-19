@@ -787,6 +787,8 @@ const CATEGORY_COLORS = {
   'sports-marathon': '#0F2A1D',
   'comedy-show': '#F4A261',
   'music-concert': '#0E4EB2',
+  education: '#375534',
+  business: '#0F2A1D',
 };
 
 const SWATCHES = ['#D95D39', '#E09F3E', '#B08936', '#7A8B45', '#52734D', '#245C45', '#3F7F78', '#A84A3F', '#B45B4B', '#7B3F3F', '#8A6240', '#343A32'];

@@ -1,6 +1,7 @@
 'use strict';
 const { DataTypes } = require('sequelize');
 const sequelize = require('../config/database');
+const { BOOKING_CATEGORIES } = require('../utils/bookingEventDetails');
 
 const CATEGORIES = [
   'birthday',
@@ -13,10 +14,7 @@ const CATEGORIES = [
   'graduation',
   'send-off',
   'confirmation',
-  'movie',
-  'sports-marathon',
-  'comedy-show',
-  'music-concert',
+  ...BOOKING_CATEGORIES,
 ];
 
 const CardTemplate = sequelize.define(

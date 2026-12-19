@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs/promises');
 const sharp = require('sharp');
 const QRCode = require('qrcode');
+const { estimateTextWidth, wrapTextToWidth } = require('../utils/textLayout');
 const {
   renderDesign,
   DESIGNS
@@ -109,6 +110,14 @@ const EVENT_TITLE_LABELS = {
     en: 'Music Concert',
     sw: 'Tamasha la Muziki'
   },
+  education: {
+    en: 'Educational Event',
+    sw: 'Tukio la Elimu'
+  },
+  business: {
+    en: 'Business Event',
+    sw: 'Tukio la Biashara'
+  },
 };
 
 function roseCorner(x, y, rotation = 0) {
@@ -170,42 +179,6 @@ function wrapText(text, maxChars, maxLines) {
     kept[maxLines - 1] = `${kept[maxLines - 1].replace(/…$/, '').slice(0, maxChars - 1)}…`;
     return kept;
   }
-  return lines;
-}
-
-function estimateTextWidth(text, fontSize) {
-  const widthUnits = Array.from(text).reduce((total, character) => {
-    if (/\s/.test(character)) return total + 0.3;
-    if (/[ilI.,'`:;!|]/.test(character)) return total + 0.3;
-    if (/[mwMW@%&]/.test(character)) return total + 0.85;
-    if (/[A-Z0-9]/.test(character)) return total + 0.64;
-    return total + 0.55;
-  }, 0);
-  return widthUnits * fontSize * 1.08;
-}
-
-function wrapTextToWidth(text, fontSize, maxWidth, measure = estimateTextWidth) {
-  const lines = [];
-  let current = '';
-  for (const word of String(text || '').trim().split(/\s+/).filter(Boolean)) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (measure(candidate, fontSize) <= maxWidth) {
-      current = candidate;
-      continue;
-    }
-    if (current) lines.push(current);
-    current = '';
-    let segment = '';
-    for (const character of Array.from(word)) {
-      if (segment && measure(segment + character, fontSize) > maxWidth) {
-        lines.push(segment);
-        segment = '';
-      }
-      segment += character;
-    }
-    current = segment;
-  }
-  if (current) lines.push(current);
   return lines;
 }
 

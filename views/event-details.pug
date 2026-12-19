@@ -3,18 +3,18 @@ include mixins/typography-controls.pug
 include mixins/ticket-design-controls.pug
 
 block content
-  #eventPage.frame(data-event-id=event.id data-admin-mode=adminMode data-booking-event=event.bookingToken ? 'true' : 'false' data-sms-provider=smsProvider data-wa-provider=waProvider data-accent=event.accentColor)
-    header.event-head(class=event.bookingToken && event.bookingDetails.eventCover ? 'has-cover' : '' style=`--accent:${event.accentColor}`)
-      if event.bookingToken && event.bookingDetails.eventCover
-        img(src=event.bookingDetails.eventCover alt=`Cover for ${event.eventName}`)
-      .lead-col
-        if adminMode
-          a.back-link(href='/admin') ← Admin console
-        else
-          a.back-link(href='/dashboard') ← All events
+  header.event-head(class=event.bookingToken && event.bookingDetails.eventCover ? 'has-cover' : '' style=`--accent:${event.accentColor}`)
+    if event.bookingToken && event.bookingDetails.eventCover
+      img(src=event.bookingDetails.eventCover alt=`Cover for ${event.eventName}`)
+    .frame.lead-col
+      if adminMode
+        a.back-link(href='/admin') ← Admin console
+      else
+        a.back-link(href='/dashboard') ← All events
+      .event-head-details
         h1= event.eventName
         if adminMode && owner
-          p.small.text-muted.mb-2 Managing for #{owner.fullName} · #[a(href=`mailto:${owner.email}`)= owner.email]
+          p.small.mb-2 Managing for #{owner.fullName} · #[a(href=`mailto:${owner.email}`)= owner.email]
         .facts-line
           span
             span.dot(style=`background:${event.accentColor}`)
@@ -25,21 +25,22 @@ block content
             if event.mapsLink
               |  · 
               a(href=event.mapsLink target='_blank' rel='noopener noreferrer') Map
-      .act-col
-        button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#editEventModal') Edit event
-        if event.bookingToken
-          span.small.text-muted Tickets use the event details and a unique entry QR.
-        else if !event.usesImageTemplate
-          button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#canvasEditorModal') Design card
-        else
-          span.small.text-muted This image template keeps its artwork; edit event details to personalize it.
-        if adminMode
-          a.btn.btn-outline-danger(href=`/admin/events/${event.id}/delete`) Delete event
-        else
-          button.btn.btn-outline-danger#btnDeleteEvent(type='button') Delete event
-        a.btn.btn-primary(href=`/scanner/${event.id}`) Open gate scanner
-        a.btn.btn-outline-primary(href=`/api/events/${event.id}/guests/export`) Export CSV
-        a.btn.btn-outline-primary(href=`/api/events/${event.id}/report`) Download PDF report
+  #eventPage.frame(data-event-id=event.id data-admin-mode=adminMode data-booking-event=event.bookingToken ? 'true' : 'false' data-sms-provider=smsProvider data-wa-provider=waProvider data-accent=event.accentColor)
+    .event-actions(role='region' aria-label='Event actions' tabindex='0')
+      button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#editEventModal') Edit event
+      if !event.bookingToken && !event.usesImageTemplate
+        button.btn.btn-outline-primary(type='button' data-bs-toggle='modal' data-bs-target='#canvasEditorModal') Design card
+      if adminMode
+        a.btn.btn-outline-danger(href=`/admin/events/${event.id}/delete`) Delete event
+      else
+        button.btn.btn-outline-danger#btnDeleteEvent(type='button') Delete event
+      a.btn.btn-primary(href=`/scanner/${event.id}`) Open gate scanner
+      a.btn.btn-outline-primary(href=`/api/events/${event.id}/guests/export`) Export CSV
+      a.btn.btn-outline-primary(href=`/api/events/${event.id}/report`) Download PDF report
+    if event.bookingToken
+      p.event-actions-note Tickets use the event details and a unique entry QR.
+    else if event.usesImageTemplate
+      p.event-actions-note This image template keeps its artwork; edit event details to personalize it.
     if adminMode
       .alert.alert-warning.mt-3.mb-0(role='status')
         if event.bookingToken
@@ -358,6 +359,17 @@ block content
                       .col-sm-6.mb-3
                         label.form-label(for='editMusicDoorsOpen') Doors open
                         input#editMusicDoorsOpen.form-control(type='text' name='doorsOpen' maxlength='80' value=event.bookingDetails.doorsOpen)
+                  if ['education', 'business'].includes(event.category)
+                    .mb-3
+                      label.form-label(for='editEventTopic') Topic (optional)
+                      input#editEventTopic.form-control(type='text' name='topic' maxlength='160' value=event.bookingDetails.topic)
+                    .row.g-2
+                      .col-sm-6.mb-3
+                        label.form-label(for='editEventSpeakers')= event.category === 'education' ? 'Speakers or facilitators (optional)' : 'Speakers or hosts (optional)'
+                        input#editEventSpeakers.form-control(type='text' name='speakers' maxlength='255' value=event.bookingDetails.speakers)
+                      .col-sm-6.mb-3
+                        label.form-label(for='editEventFormat') Format (optional)
+                        input#editEventFormat.form-control(type='text' name='eventFormat' maxlength='80' value=event.bookingDetails.eventFormat)
                   .mb-3
                     label.form-label(for='editBookingEventDate') Date &amp; time
                     input#editBookingEventDate.form-control(type='datetime-local' name='eventDate' value=event.eventDateInput required)

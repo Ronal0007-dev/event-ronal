@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('node:crypto');
 const sharp = require('sharp');
 const { Op, fn, col } = require('sequelize');
-const { User, CardTemplate, Event, Guest } = require('../models');
+const { sequelize, User, CardTemplate, Event, Guest } = require('../models');
 const { parseLocalEat, formatDateTime, formatEventDayMonth, formatEventYear, formatLocalEatInput } = require('../utils/format');
 const { appUrl } = require('../services/cardGeneratorService');
 const { deleteEvent: removeEvent, removeCustomBackground } = require('../services/eventDeletionService');
@@ -16,7 +16,7 @@ const CardDesign = require('../public/js/card-design');
 const { packages } = require('../services/packageCatalog');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { invitedCounts } = require('../services/invitationStatsService');
-const { parseBookingDetails, formatBookingDetails } = require('../utils/bookingEventDetails');
+const { BOOKING_CATEGORIES, parseBookingDetails, formatBookingDetails } = require('../utils/bookingEventDetails');
 const { publicEventUrl } = require('../utils/publicEventUrl');
 const { startEventTicketJob, isTicketJobRunning, TICKET_DESIGNS } = require('../services/ticketGeneratorService');
 const {
@@ -40,8 +40,9 @@ const CATEGORY_META = {
   'sports-marathon': { label: 'Sports & marathons', sw: 'Michezo na marathoni', blurb: 'Race entries, sports and active events' },
   'comedy-show': { label: 'Comedy shows', sw: 'Vichekesho', blurb: 'Live stand-up and comedy nights' },
   'music-concert': { label: 'Music concerts', sw: 'Tamasha la muziki', blurb: 'Live performances and music festivals' },
+  education: { label: 'Educational events', sw: 'Matukio ya elimu', blurb: 'Workshops, seminars and learning events' },
+  business: { label: 'Business events', sw: 'Matukio ya biashara', blurb: 'Conferences, networking and business forums' },
 };
-const BOOKING_CATEGORIES = new Set(['movie', 'sports-marathon', 'comedy-show', 'music-concert']);
 async function isEventBusy(eventId) {
   return isTicketJobRunning(eventId) || isInvitationEventBusy(eventId);
 }
@@ -110,20 +111,25 @@ exports.dashboard = async (req, res) => {
     categories: Object.entries(CATEGORY_META).map(([key, meta], i) => ({ key, index: String(i + 1).padStart(2, '0'), ...meta })),
     swatches: SWATCHES,
     typographySettings: defaultTypographySettings('general'),
-    events: events.map((e) => ({
-      id: e.id,
-      eventName: e.eventName,
-      category: e.category,
-      isTicketEvent: Boolean(e.publicBookingToken),
-      meta: CATEGORY_META[e.category],
-      when: formatDateTime(e.eventDate),
-      venue: e.venue,
-      venueAddress: e.venueAddress || '',
-      cover: e.publicBookingToken ? e.bookingDetails?.eventCover : null,
-      total: countMap[e.id]?.total || 0,
-      attended: countMap[e.id]?.attended || 0,
-      invited: invited.get(Number(e.id)) || 0,
-    })),
+    events: events.map((e) => {
+      const meta = CATEGORY_META[e.category];
+      if (!meta) console.error(`[events] Event ${e.id} has an invalid category; administrator attention is required.`);
+      return {
+        id: e.id,
+        eventName: e.eventName,
+        category: e.category,
+        isTicketEvent: Boolean(e.publicBookingToken),
+        meta: meta || { label: 'Needs attention', color: '#8a2d21' },
+        categoryNeedsAttention: !meta,
+        when: formatDateTime(e.eventDate),
+        venue: e.venue,
+        venueAddress: e.venueAddress || '',
+        cover: e.publicBookingToken ? e.bookingDetails?.eventCover : null,
+        total: countMap[e.id]?.total || 0,
+        attended: countMap[e.id]?.attended || 0,
+        invited: invited.get(Number(e.id)) || 0,
+      };
+    }),
   });
 };
 
@@ -281,6 +287,21 @@ exports.createEvent = async (req, res) => {
     }
   }
 
+  if (sequelize.getDialect() === 'mysql') {
+    let columns;
+    try {
+      columns = await sequelize.getQueryInterface().describeTable('events');
+    } catch (error) {
+      console.error('[events] Unable to check the event category schema:', error.message);
+      return fail(503, 'We could not create your event right now. Please try again later.');
+    }
+    const categoryType = String(columns.category?.type || '').toLowerCase();
+    if (!categoryType.startsWith('enum(') || !categoryType.includes(`'${category}'`)) {
+      console.error(`[events] Database schema does not support category "${category}". Run the event category migration.`);
+      return fail(503, 'This event type is temporarily unavailable. Please contact the administrator and try again later.');
+    }
+  }
+
   let event;
   try {
     event = await Event.create({
@@ -331,6 +352,13 @@ exports.createEvent = async (req, res) => {
 
 exports.showEvent = async (req, res) => {
   const event = req.event;
+  if (!Object.hasOwn(CATEGORY_META, event.category)) {
+    console.error(`[events] Event ${event.id} has an invalid category; administrator attention is required.`);
+    return res.status(409).render('error', {
+      title: 'This event needs attention',
+      message: 'We are sorry, this event cannot be opened right now. Please contact the administrator for help.',
+    });
+  }
   if (BOOKING_CATEGORIES.has(event.category)) startEventTicketJob(event.id);
   else startCardJob(event, false);
   const [user, templates] = await Promise.all([
@@ -856,7 +884,7 @@ exports.landing = async (req, res) => {
   res.render('landing', {
     title: 'Digital invitations for every occasion',
     layoutMode: 'landing',
-    categories: Object.entries(CATEGORY_META).map(([key, meta], i) => ({ key, index: String(i + 1).padStart(2, '0'), ...meta })),
+    categories: Object.entries(CATEGORY_META).map(([key, meta], i) => ({ key, index: String(i + 1).padStart(2, '0'), isTicket: BOOKING_CATEGORIES.has(key), ...meta })),
     isLoggedIn: Boolean(req.session?.userId),
     latestEvents: latest.map(publicEventCard),
   });

@@ -139,6 +139,8 @@ block content
                     |  ·
                     = e.when
                   .m= e.venue
+                  if e.categoryNeedsAttention
+                    .small.text-danger This event needs administrator attention.
                   if e.venueAddress
                     .small.text-muted= e.venueAddress
                   .bar: span(style=`width:${e.total ? Math.round((e.attended / e.total) * 100) : 0}%`)
@@ -259,6 +261,17 @@ block content
                       .event-field
                         label.form-label(for='musicDoorsOpen') Doors open
                         input#musicDoorsOpen.form-control(type='text' name='doorsOpen' maxlength='80')
+                  each type in ['education', 'business']
+                    .event-field.booking-detail-fields.d-none(data-booking-category=type)
+                      label.form-label(for=`${type}Topic`) Topic #[span.text-muted (optional)]
+                      input.form-control(id=`${type}Topic` type='text' name='topic' maxlength='160' placeholder=type === 'education' ? 'e.g. Digital skills' : 'e.g. Growing a business')
+                      .event-field-row.mt-3
+                        .event-field
+                          label.form-label(for=`${type}Speakers`)= type === 'education' ? 'Speakers or facilitators (optional)' : 'Speakers or hosts (optional)'
+                          input.form-control(id=`${type}Speakers` type='text' name='speakers' maxlength='255')
+                        .event-field
+                          label.form-label(for=`${type}Format`) Format #[span.text-muted (optional)]
+                          input.form-control(id=`${type}Format` type='text' name='eventFormat' maxlength='80' placeholder='e.g. Workshop or conference')
                 .event-graduation-fields.d-none#eventGraduationFields
                   .event-wedding-heading
                     span.section-kicker Graduation details

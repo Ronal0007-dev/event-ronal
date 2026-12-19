@@ -79,7 +79,8 @@ async function renderTicket({ booking, guest, event, tier }, { format = 'jpeg', 
 }
 function ticketFileName(booking, event) {
   const revision = new Date(event.updatedAt || event.createdAt || 0).getTime();
-  return `ticket-${event.id}-${booking.id}-${revision}-v4.jpg`;
+  const version = event.category === 'movie' ? 8 : 6;
+  return `ticket-${event.id}-${booking.id}-${revision}-v${version}.jpg`;
 }
 
 function isCurrentTicket(url, booking, event) {

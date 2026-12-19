@@ -1,12 +1,12 @@
 # Public event bookings
 
-Movie screenings, sports and marathons, comedy shows, and music concerts use generated landscape QR tickets, not invitation cards. Each reservation is for one attendee; seat selection and multi-ticket orders are not currently supported.
+Movie screenings, sports and marathons, comedy shows, music concerts, educational events and business events use generated landscape QR tickets, not invitation cards. Each reservation is for one attendee; seat selection and multi-ticket orders are not currently supported.
 
 Active ticket events with a public booking link are listed publicly on the home page and at `/discover`. The home page shows the five most recently created; the directory can show latest, upcoming, or past events. Creating an event makes it discoverable, including before ticket tiers are added. Invitation-only events are not listed.
 
 Public event addresses use the event name and number, for example `/e/summer-concert-123`. The number identifies the event, so previously shared links continue working if the event is renamed. Older `/book/...` links also remain valid.
 
-Organisers can add, replace, or remove an optional cover in the event form. Covers appear in the organiser dashboard and public listings, and form a hero behind the event details on the organiser and booking pages. Images are stretched to fill each cover area, which can change their proportions. Upload a JPG, PNG, or WebP of up to 1 MB and 40 megapixels; cover files are stored in `public/uploads`, so this directory must be shared and persistent across application instances. Existing events without covers use a category placeholder in listings.
+Organisers can add, replace, or remove an optional cover in the event form. Covers appear in the organiser dashboard and public listings, and form a hero behind the event details on the organiser and booking pages. Hero images fill the area without distortion and may be cropped. Upload a JPG, PNG, or WebP of up to 1 MB and 40 megapixels; cover files are stored in `public/uploads`, so this directory must be shared and persistent across application instances. Existing events without covers use a category placeholder in listings.
 
 ## Set up an event
 
@@ -37,10 +37,18 @@ Ticket messaging requires a linked WhatsApp provider, a publicly reachable HTTPS
 
 Set `NODE_ENV=development` and `TICKET_TEST_PAYMENTS=true` in the local environment, then restart the app. Only requests when both are set bypass payment, regardless of host or proxy, so never expose such an instance publicly. The booking page and ticket clearly identify the simulated payment, and no money is collected. Test bookings use ticket capacity and produce scannable tickets but are excluded from paid revenue. Use a separate test database and test events; disable the flag after testing. Never enable it against a shared or production database.
 
-Ticket events store a general description and category-specific details: film title/language/rating/runtime; race or sport distance/route/cut-off; comedy performers/age restriction/duration; or music performers/genre/doors-open time.
+Ticket events store a general description and category-specific details: film title/language/rating/runtime; race or sport distance/route/cut-off; comedy performers/age restriction/duration; music performers/genre/doors-open time; or optional topic, speakers and format for educational and business events.
+
+For an existing database, back it up and stop all application workers before running `node scripts/migrateTicketCategories.js`, then restart them. This targeted migration extends the event and template category enums without dropping foreign keys; it rejects unexpected column definitions. New databases receive the categories at startup. The full migration also includes this change.
+
+Event creation checks the database category enum before saving. If the schema is outdated, creation is refused instead of allowing MySQL to store an empty category. A previously saved event with an empty category needs administrator review: the original category cannot be inferred reliably from the empty value, and the migration does not repair that event.
 
 Before deploying, back up the database and run `npm run migrate` to add ticket tables, booking tokens, event details, complimentary issuer fields, and the new event categories. Do not run this schema migration against production without the usual backup and deployment checks.
 
 ## Ticket designs
 
-All ticket designs share one master layout (details and artwork on the left, perforated divider, QR stub with the Digify logo and admission number on the right). Designs (Modern, Vibrant, Bold, Retro, Luxury, Corporate) only change colours, patterns and typography; the illustrations follow the event type (concert, marathon/running, football, basketball, boxing, cycling, comedy, movie). Tickets are 1800 x 660 px. Previews are available as `/ticket-preview/<design>?color=%23rrggbb&category=<category>` with `&format=png` (2x) or `&format=pdf` for print. Tickets already generated keep their old artwork until the event is edited.
+All ticket designs share one master layout (details and artwork on the left, perforated divider, QR stub with the Digify logo and admission number on the right). Designs (Modern, Vibrant, Bold, Retro, Luxury, Corporate) only change colours, patterns and typography; the illustrations follow the event type. Tickets are 1800 x 660 px. Event details wrap, including long unbroken words; when the available space is exhausted, values are shortened with an ellipsis. Full descriptions and category details remain on the public ticket page. Previews are available as `/ticket-preview/<design>?color=%23rrggbb&category=<category>` with `&format=png` (2x) or `&format=pdf` for print.
+
+Movie tickets use the film title as their main heading, falling back to the event name if an older event has no film title. The left-side details omit the film title and event description; both remain on the public ticket page. Other ticket categories use the event name.
+
+Existing tickets are regenerated with the updated layout when the organiser opens the event or an attendee opens their ticket page. Previously downloaded or delivered images do not change automatically and must be shared again.

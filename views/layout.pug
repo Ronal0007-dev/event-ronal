@@ -3,13 +3,14 @@ html(lang='en')
   head
     meta(charset='utf-8')
     meta(name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover')
-    meta(name='theme-color' content='#f7f4ee')
+    meta(name='theme-color' content='#f5f7f9')
     meta(name='description' content='DigiFy - Your digital event management solution')
     title #{title} · Digify
     link(href='/vendor/bootstrap/bootstrap.min.css' rel='stylesheet')
     link(href='/vendor/bootstrap-icons/bootstrap-icons.min.css' rel='stylesheet')
-    link(rel='icon' href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317150f'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23d9481f'/%3E%3C/svg%3E")
+    link(rel='icon' href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232e688c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23ea8029'/%3E%3C/svg%3E")
     link(rel='preload' href='/fonts/fraunces-latin-wght-normal.woff2' as='font' type='font/woff2' crossorigin)
+    script(src='/js/landing-theme.js')
     link(href='/css/style.css' rel='stylesheet')
   body(class=layoutMode === 'bare' ? 'bare' : layoutMode === 'landing' ? 'app landing' : 'app')
     if layoutMode === 'landing'
@@ -26,10 +27,15 @@ html(lang='en')
               li: a(href='#latest-events') Events
               li: a(href='#how') How it works
               li: a(href='#occasions') Occasions
-              li: a(href='#packages') Packages
-              li: a(href='#about') About
-              li: a(href='#delivery') Delivery &amp; gate
               li: a(href='#contact') Contact
+              li
+                details.nav-more
+                  summary(aria-label='More navigation links' title='More navigation links')
+                    i.bi.bi-chevron-right(aria-hidden='true')
+                  ul.nav-dropdown
+                    li: a(href='#packages') Packages
+                    li: a(href='#about') About
+                    li: a(href='#delivery') Delivery &amp; gate
           .nav-end
             if adminAuthenticated
               a.nav-user(href='/admin') Admin console
@@ -45,6 +51,22 @@ html(lang='en')
                 a(href='/register' class=authMode !== 'login' ? 'active' : '' aria-current=authMode === 'register' ? 'page' : false) Sign up
     main
       block content
+
+    .landing-floating-controls(aria-label='Page controls')
+      button#landingThemeToggle.theme-toggle(type='button' aria-label='Dark theme' aria-pressed='false' title='Switch to dark theme' hidden)
+        i.bi.bi-moon-stars-fill(aria-hidden='true')
+      if layoutMode === 'landing'
+        details.mobile-nav
+          summary(aria-label='Navigation menu' title='Navigation menu')
+            i.bi.bi-list(aria-hidden='true')
+          ul.nav-dropdown
+            li: a(href='#latest-events') Events
+            li: a(href='#how') How it works
+            li: a(href='#occasions') Occasions
+            li: a(href='#packages') Packages
+            li: a(href='#about') About
+            li: a(href='#delivery') Delivery &amp; gate
+            li: a(href='#contact') Contact
 
     .toast-container.position-fixed.bottom-0.end-0.p-3#toastHost(style='z-index:2000')
 

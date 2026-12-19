@@ -12,13 +12,13 @@ const { ensureGuestCard, isCurrentCard } = require('../services/guestCardService
 const { enqueueMessage, eventHasPendingJobs } = require('../services/messageQueueService');
 const objectStorage = require('../services/objectStorageService');
 const { sanitizeText } = require('../utils/sanitizeInput');
+const { BOOKING_CATEGORIES } = require('../utils/bookingEventDetails');
 
 const MAX_BULK_ROWS = 2000;
 const GUEST_PAGE_SIZE = 20;
 const CARD_BATCH_SIZE = 200;
 const CARD_TYPES = ['Single', 'Double'];
 const HONORIFICS = ['Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs'];
-const BOOKING_CATEGORIES = new Set(['movie', 'sports-marathon', 'comedy-show', 'music-concert']);
 
 /* in-memory guards so a long job is never started twice for the same event (single-process deployment) */
 const runningCardJobs = new Set();

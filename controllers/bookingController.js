@@ -6,7 +6,7 @@ const { sequelize, Event, TicketTier, Booking, Guest } = require('../models');
 const { normalizeTzPhone } = require('../utils/phone');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { formatDateTime } = require('../utils/format');
-const { formatBookingDetails } = require('../utils/bookingEventDetails');
+const { BOOKING_CATEGORIES, formatBookingDetails } = require('../utils/bookingEventDetails');
 const { publicEventUrl, publicEventId } = require('../utils/publicEventUrl');
 const { generateBookingTicket, renderTicket, TICKET_DESIGNS } = require('../services/ticketGeneratorService');
 const { enqueueTicketMessage } = require('../services/messageQueueService');
@@ -16,7 +16,6 @@ const {
   initiateMobileMoneyPayment,
 } = require('../services/splashPayService');
 
-const BOOKING_CATEGORIES = new Set(['movie', 'sports-marathon', 'comedy-show', 'music-concert']);
 const HOLD_MINUTES = 20;
 const LOCAL_TEST_PAYMENT = 'LOCAL_TEST_PAYMENT';
 const TERMINAL_STATUSES = new Set(['CONFIRMED', 'FAILED', 'CANCELLED', 'EXPIRED', 'REVIEW']);
@@ -25,6 +24,8 @@ const CATEGORY_LABELS = {
   'sports-marathon': 'Sports & marathons',
   'comedy-show': 'Comedy shows',
   'music-concert': 'Music concerts',
+  education: 'Educational events',
+  business: 'Business events',
 };
 
 function reference() {
@@ -145,7 +146,7 @@ exports.previewTicket = async (req, res) => {
     guest: { guestName: 'Sample Attendee', qrToken: '' },
     event: {
       category, eventName: 'Your Event Name', description: 'An unforgettable live experience.',
-      bookingDetails: { ticketDesign: design, performers: 'Featured performers', distance: '10 km run', movieTitle: 'Feature film' },
+      bookingDetails: { ticketDesign: design, performers: 'Featured performers', distance: '10 km run', movieTitle: 'Feature film', topic: 'Featured topic', speakers: 'Guest speakers' },
       eventDate: new Date('2027-06-15T16:00:00Z'), venue: 'Your venue', venueAddress: 'Your city', accentColor: color,
     },
     tier: { name: 'Standard' },

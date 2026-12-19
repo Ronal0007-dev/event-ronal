@@ -22,7 +22,8 @@ block content
         img(src=event.cover alt=`Cover for ${event.name}`)
       .frame.public-event-hero-content
         a.back-link.public-booking-back(href='/discover') ← Explore events
-        +publicEventIdentity(event)
+        .public-event-hero-details
+          +publicEventIdentity(event)
   .frame.public-booking-page(class=event.cover ? 'has-cover' : '' data-booking-token=event.token)
     unless event.cover
       a.back-link.public-booking-back(href='/discover') ← Explore events
@@ -33,8 +34,8 @@ block content
         if testPayment
           .alert.alert-warning(role='status') Local test mode: no payment will be collected. Test tickets use event capacity and may consume an organiser WhatsApp credit.
     if event.description || event.details.length
-      - const detailHeadings = { movie: 'The screening', 'sports-marathon': 'Race & sport details', 'comedy-show': 'On the bill', 'music-concert': 'The lineup' }
-      - const detailIcons = { movie: 'bi-film', 'sports-marathon': 'bi-trophy', 'comedy-show': 'bi-mic', 'music-concert': 'bi-music-note-beamed' }
+      - const detailHeadings = { movie: 'The screening', 'sports-marathon': 'Race & sport details', 'comedy-show': 'On the bill', 'music-concert': 'The lineup', education: 'What you will learn', business: 'About the event' }
+      - const detailIcons = { movie: 'bi-film', 'sports-marathon': 'bi-trophy', 'comedy-show': 'bi-mic', 'music-concert': 'bi-music-note-beamed', education: 'bi-mortarboard', business: 'bi-briefcase' }
       section.public-event-brief(class=event.details.length ? 'has-details' : '' aria-labelledby='publicEventDetailsTitle')
         .public-event-brief-intro
           span.public-event-brief-icon(aria-hidden='true'): i.bi(class=detailIcons[event.ticketCategory] || 'bi-calendar-event')
@@ -90,7 +91,7 @@ block content
             p Check back with the event organiser for ticket availability.
       aside.public-booking-aside
         h2 Your ticket
-        img.ticket-public-preview(src=`/ticket-preview/${event.ticketDesign || 'classic'}?color=${encodeURIComponent(event.ticketColor || '#0f2a1d')}&category=${encodeURIComponent(event.ticketCategory || '')}` alt='Sample of the ticket design' loading='lazy')
+        img.ticket-public-preview(src=`/ticket-preview/${event.ticketDesign || 'classic'}?color=${encodeURIComponent(event.ticketColor || '#0f2a1d')}&category=${encodeURIComponent(event.ticketCategory || '')}&v=8` alt='Sample of the ticket design' loading='lazy')
         p.small Sample only. Your ticket will include your details and a unique entry QR code.
         i.bi.bi-shield-check(aria-hidden='true')
         h2 Secure booking

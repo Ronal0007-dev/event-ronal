@@ -5,6 +5,108 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const pug = require('pug');
+
+test('all layout modes include the shared theme script and toggle', () => {
+  for (const layoutMode of ['landing', 'app', 'bare']) {
+    const html = pug.renderFile(path.join(__dirname, '..', 'views', 'layout.pug'), {
+      layoutMode, title: 'Test', adminAuthenticated: false, currentUserId: null, authMode: '',
+    });
+    assert.match(html, /<script src="\/js\/landing-theme\.js"><\/script>/);
+    assert.match(html, /id="landingThemeToggle"[^>]*aria-label="Dark theme"/);
+    assert.equal(html.includes('class="mobile-nav"'), layoutMode === 'landing');
+    assert.ok(html.indexOf('/js/landing-theme.js') < html.indexOf('/css/style.css'));
+  }
+});
+
+test('landing theme restores and saves the selected theme', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'landing-theme.js'), 'utf8');
+  const classes = new Set();
+  const root = {
+    dataset: {},
+    classList: {
+      add: (value) => classes.add(value),
+      remove: (value) => classes.delete(value),
+    },
+  };
+  const icon = {};
+  const toggleClasses = new Set();
+  const attributes = {};
+  const toggle = {
+    hidden: true, offsetWidth: 48,
+    classList: {
+      add: (value) => toggleClasses.add(value),
+      remove: (value) => toggleClasses.delete(value),
+    },
+    querySelector: () => icon,
+    setAttribute: (name, value) => { attributes[name] = value; },
+    addEventListener: (_name, listener) => { toggle.click = listener; },
+  };
+  const meta = { setAttribute: (_name, value) => { meta.content = value; } };
+  let ready;
+  let saved = 'dark';
+  let timer;
+  const context = {
+    document: {
+      documentElement: root,
+      getElementById: () => toggle,
+      querySelector: () => meta,
+      addEventListener: (_name, listener) => { ready = listener; },
+    },
+    localStorage: {
+      getItem: (key) => { assert.equal(key, 'digify-landing-theme'); return saved; },
+      setItem: (key, value) => { assert.equal(key, 'digify-landing-theme'); saved = value; },
+    },
+    setTimeout: (callback) => { timer = callback; return 1; },
+    clearTimeout: () => {},
+    console,
+  };
+  vm.runInNewContext(source, context);
+  assert.equal(root.dataset.landingTheme, 'dark');
+  ready();
+  assert.equal(toggle.hidden, false);
+  assert.equal(attributes.title, 'Switch to light theme');
+  assert.equal(attributes['aria-pressed'], 'true');
+  assert.equal(meta.content, '#10232d');
+  toggle.click();
+  assert.equal(root.dataset.landingTheme, 'light');
+  assert.equal(saved, 'light');
+  assert.equal(attributes.title, 'Switch to dark theme');
+  assert.equal(attributes['aria-pressed'], 'false');
+  assert.equal(meta.content, '#f5f7f9');
+  assert.equal(classes.has('landing-theme-changing'), true);
+  timer();
+  assert.equal(classes.has('landing-theme-changing'), false);
+  assert.equal(toggleClasses.has('is-switching'), false);
+});
+
+test('landing theme remains usable when browser storage is unavailable', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'landing-theme.js'), 'utf8');
+  const root = { dataset: {}, classList: { add() {}, remove() {} } };
+  const toggle = {
+    classList: { add() {}, remove() {} }, querySelector: () => ({}), setAttribute() {},
+    addEventListener: (_name, listener) => { toggle.click = listener; },
+  };
+  let ready;
+  const warnings = [];
+  vm.runInNewContext(source, {
+    document: {
+      documentElement: root, getElementById: () => toggle, querySelector: () => null,
+      addEventListener: (_name, listener) => { ready = listener; },
+    },
+    localStorage: {
+      getItem() { throw new Error('Storage disabled'); },
+      setItem() { throw new Error('Storage disabled'); },
+    },
+    setTimeout: () => 1, clearTimeout() {},
+    console: { warn: (...args) => warnings.push(args) },
+  });
+  assert.equal(root.dataset.landingTheme, 'light');
+  ready();
+  toggle.click();
+  assert.equal(root.dataset.landingTheme, 'dark');
+  assert.equal(warnings.length, 2);
+});
 
 test('concurrent identical GET requests share one fetch but mutations do not', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'main.js'), 'utf8')

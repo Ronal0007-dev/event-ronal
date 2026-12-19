@@ -23,7 +23,7 @@ mixin ticketDesignControls(prefix, selected, color, inactive, category, logoUrl)
         label.ticket-design-option
           input(type='radio' name='ticketDesign' value=design.key checked=design.key === selected required disabled=inactive)
           span.ticket-design-card
-            img(src=`/ticket-preview/${design.key}?color=${encodeURIComponent(color)}${category ? `&category=${encodeURIComponent(category)}` : ''}` data-ticket-preview=design.key alt=`${design.label} sample ticket` loading='lazy')
+            img(src=`/ticket-preview/${design.key}?color=${encodeURIComponent(color)}${category ? `&category=${encodeURIComponent(category)}` : ''}&v=8` data-ticket-preview=design.key alt=`${design.label} sample ticket` loading='lazy')
             span.ticket-design-copy
               strong= design.label
               small= design.description

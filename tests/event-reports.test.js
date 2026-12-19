@@ -79,6 +79,19 @@ test('user and admin dashboards show all events and their invited counts', async
   assert.match(adminHtml, /aria-label="Delete Celebration" title="Delete event"><i class="bi bi-trash3" aria-hidden="true"><\/i><\/a>/);
 });
 
+test('dashboard identifies events with invalid categories without failing to render', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(User, 'findByPk', async () => ({ id: 3, fullName: 'Test User' }));
+  t.mock.method(Event, 'findAll', async () => [{ ...event, category: '', publicBookingToken: 'token' }]);
+  t.mock.method(Guest, 'findAll', async () => []);
+  t.mock.method(sequelize, 'query', async () => []);
+  let locals;
+  await events.dashboard({ session: { userId: 3 }, query: {} }, { render: (_view, values) => { locals = values; } });
+  assert.equal(locals.events[0].categoryNeedsAttention, true);
+  const html = pug.renderFile(path.join(__dirname, '..', 'views', 'dashboard.pug'), locals);
+  assert.match(html, /This event needs administrator attention/);
+});
+
 test('report data covers historical invitations, delivery and check-in', () => {
   const data = reportData(event, [
     guest(1, { honorific: 'Dr.', guestName: 'Zoë', smsStatus: 'FAILED', attendanceStatus: 'ATTENDED', checkedInAt: new Date('2027-01-02T10:00:00Z') }),

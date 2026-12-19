@@ -10,7 +10,7 @@ block content
           span.eyebrow.ember Invitations and ticketed events, together
           h1 Send every guest their own card. #[em Scan it at the door.]
           p.hero-lede
-            | Create personal QR invitations for celebrations, or publish ticket tiers for a movie, marathon, comedy show or concert. Guests can reserve online, pay by mobile money, and enter with a QR ticket.
+            | Create personal QR invitations for celebrations, or sell tickets for live, educational and business events. Guests can reserve online, pay by mobile money, and enter with a QR ticket.
           .hero-cta
             if isLoggedIn
               a.btn.btn-primary.btn-lg(href='/dashboard') Go to your events
@@ -19,32 +19,32 @@ block content
               a.btn-link-quiet(href='#how') See how it works
           p.hero-note Kiswahili or English messages &middot; single and double cards &middot; works with any phone camera
 
-        .hero-stack(data-reveal aria-hidden='false')
+        .hero-stack(data-reveal)
           img.c2(src='/img/showcase/birthday.jpg?v=4' alt='Sample birthday invitation card with burgundy details' width='600' height='833')
           img.c3(src='/img/showcase/graduation.jpg?v=4' alt='Sample graduation party card with navy and gold details' width='600' height='833')
           img.c1(src='/img/showcase/wedding.jpg?v=4' alt='Sample wedding invitation card with a blush arch and a QR code' width='600' height='833')
           .scan-chip
-            i.bi.bi-check-circle-fill
+            i.bi.bi-check-circle-fill(aria-hidden='true')
             div
-              b VALID — ADMIT 2
-              span Mama Zawadi &middot; Double card
+              b SAMPLE — ADMIT 2
+              span Example invitation &middot; Double card
 
   hr.rule
 
   section.section.discover-section#latest-events(aria-labelledby='latestEventsHeading')
     .frame
-      .discover-section-head
+      .discover-section-head(data-reveal)
         div
           span.section-kicker Out and about
           h2#latestEventsHeading Latest events
-          p Find a screening, show, concert or race to be part of.
+          p Find a screening, show, race, workshop or business event to be part of.
         a.btn.btn-outline-primary(href='/discover') View all events #[i.bi.bi-arrow-right(aria-hidden='true')]
       if latestEvents.length
-        .discover-strip(role='region' aria-label='Latest events' tabindex='0')
+        .discover-strip(role='region' aria-label='Latest events' tabindex='0' data-reveal)
           each event in latestEvents
             +publicEventCard(event, true)
       else
-        .discover-empty
+        .discover-empty(data-reveal)
           i.bi.bi-calendar-event(aria-hidden='true')
           h3 No public events yet
           p New events will appear here as organisers publish them.
@@ -63,7 +63,7 @@ block content
         .step(data-reveal)
           .num 1
           h3 Choose your event type
-          p Select an invitation occasion or create a ticketed movie, sports, comedy or music event. Choose a design and add the date and venue.
+          p Select an invitation occasion or create a ticketed live, educational or business event. Choose a design and add the date and venue.
         .step(data-reveal)
           .num 2
           h3 Add guests or set ticket tiers
@@ -86,18 +86,18 @@ block content
           h2 Celebrations and live events.
         p Explore sample invitations and tickets. Your designs will carry your own event details and colours.
     .strip(role='list')
-      each c in categories.filter(c => !['movie', 'sports-marathon', 'comedy-show', 'music-concert'].includes(c.key))
+      each c in categories.filter(c => !c.isTicket)
         a(href=isLoggedIn ? '/dashboard' : '/register' role='listitem' data-reveal)
           img(src=`/img/showcase/${c.key}.jpg?v=4` alt=`Sample ${c.label.toLowerCase()} invitation card` loading='lazy' width='600' height='833')
           span.cap
             b= c.label
             small= c.sw
-      each pair in [['music-concert', 'movie'], ['comedy-show', 'sports-marathon']]
+      each pair in [['music-concert', 'movie'], ['comedy-show', 'sports-marathon'], ['education', 'business']]
         .strip-ticket-stack(role='listitem' data-reveal)
           each key in pair
             - const c = categories.find(category => category.key === key)
             a.strip-ticket-card(href=isLoggedIn ? '/dashboard' : '/register')
-              img(src=`/img/showcase/${c.key}-ticket.jpg` alt=`Sample ${c.label.toLowerCase()} ticket, not valid for entry` loading='lazy' width='1800' height='660')
+              img(src=['education', 'business'].includes(c.key) ? `/ticket-preview/corporate?color=${encodeURIComponent(c.color)}&category=${c.key}&v=8` : `/img/showcase/${c.key}-ticket.jpg` alt=`Sample ${c.label.toLowerCase()} ticket, not valid for entry` loading='lazy' width='1800' height='660')
               span.cap
                 b= c.label
                 small= c.sw

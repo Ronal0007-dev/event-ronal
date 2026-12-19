@@ -379,7 +379,7 @@
         timer = window.setTimeout(() => {
           $$('[data-ticket-preview]', picker).forEach((image) => {
             const category = picker.dataset.category ? `&category=${encodeURIComponent(picker.dataset.category)}` : '';
-            image.src = `/ticket-preview/${encodeURIComponent(image.dataset.ticketPreview)}?color=${encodeURIComponent(color.value)}${category}`;
+            image.src = `/ticket-preview/${encodeURIComponent(image.dataset.ticketPreview)}?color=${encodeURIComponent(color.value)}${category}&v=8`;
           });
         }, 250);
       });
@@ -407,6 +407,8 @@
       'sports-marathon': ['Sports & marathon', 'e.g. Dar City Marathon'],
       'comedy-show': ['Comedy show', 'e.g. Friday Laughs Live'],
       'music-concert': ['Music concert', 'e.g. Summer Live Sessions'],
+      education: ['Educational event', 'e.g. Skills Workshop'],
+      business: ['Business event', 'e.g. Business Leaders Forum'],
     };
     let previewFrame = 0;
     $$('[data-typography-control]', form).forEach((control) => {
@@ -478,7 +480,7 @@
       const occasionLabel = $(`.category-card[data-category="${category}"]`)?.dataset.label || 'event';
       if (isBookingEvent) $('#eventName').placeholder = bookingLabels[category][1];
       $('#eventModalTitle').textContent = isBookingEvent
-        ? `Create ${bookingLabels[category][0]} booking event`
+        ? `Create ${bookingLabels[category][0]}`
         : `New ${occasionLabel} invitation`;
       $('.event-modal-subtitle').textContent = isBookingEvent
         ? 'Add event details, choose a ticket design, then set prices and capacity.'
@@ -1963,6 +1965,22 @@
 
     const nav = $('#siteNav');
     if (nav) {
+      const menus = $$('.nav-more, .mobile-nav');
+      document.addEventListener('click', (event) => {
+        const link = event.target.closest('.nav-dropdown a');
+        menus.forEach((menu) => {
+          if (!menu.contains(event.target) || (link && menu.contains(link))) menu.open = false;
+        });
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        menus.forEach((menu) => {
+          if (menu.open) {
+            menu.open = false;
+            $('summary', menu).focus();
+          }
+        });
+      });
       const onScroll = () => nav.classList.toggle('scrolled', window.scrollY > 8);
       onScroll();
       window.addEventListener('scroll', onScroll, { passive: true });
