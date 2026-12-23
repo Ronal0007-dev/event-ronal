@@ -13,12 +13,18 @@ const { enqueueMessage, eventHasPendingJobs } = require('../services/messageQueu
 const objectStorage = require('../services/objectStorageService');
 const { sanitizeText } = require('../utils/sanitizeInput');
 const { BOOKING_CATEGORIES } = require('../utils/bookingEventDetails');
+const { missingWhatsBoxConfig } = require('../services/whatsBoxService');
 
 const MAX_BULK_ROWS = 2000;
 const GUEST_PAGE_SIZE = 20;
 const CARD_BATCH_SIZE = 200;
 const CARD_TYPES = ['Single', 'Double'];
 const HONORIFICS = ['Mr', 'Ms', 'Dr.', 'Prof.', 'Mr&Mrs'];
+
+function missingWhatsBoxSettings(channels, templateEnv) {
+  if (!channels.includes('WHATSAPP') || (process.env.WHATSAPP_PROVIDER || 'reawap').toLowerCase() !== 'whatsbox') return [];
+  return missingWhatsBoxConfig(templateEnv);
+}
 
 /* in-memory guards so a long job is never started twice for the same event (single-process deployment) */
 const runningCardJobs = new Set();
@@ -300,8 +306,8 @@ async function enqueueBatch(event, jobs) {
       whatsappCredits: user.whatsappCredits - needWa,
     }, { transaction });
 
-    const smsGuestIds = [...new Set(jobs.filter((job) => job.channel === 'SMS').map((job) => job.guest.id))];
-    const waGuestIds = [...new Set(jobs.filter((job) => job.channel === 'WHATSAPP').map((job) => job.guest.id))];
+    const smsGuestIds = [...new Set(jobs.filter((job) => job.kind === 'INVITATION' && job.channel === 'SMS').map((job) => job.guest.id))];
+    const waGuestIds = [...new Set(jobs.filter((job) => job.kind === 'INVITATION' && job.channel === 'WHATSAPP').map((job) => job.guest.id))];
     if (smsGuestIds.length) {
       await Guest.update({ smsStatus: 'PENDING' }, { where: { eventId: event.id, id: { [Op.in]: smsGuestIds } }, transaction });
     }
@@ -323,6 +329,8 @@ exports.sendInvitations = async (req, res) => {
   const channelChoice = sanitizeText(req.body.channel).toUpperCase();
   const channels = channelChoice === 'BOTH' ? ['SMS', 'WHATSAPP'] : ['SMS', 'WHATSAPP'].includes(channelChoice) ? [channelChoice] : null;
   if (!channels) return res.status(422).json({ ok: false, message: 'Choose SMS, WhatsApp or Both.' });
+  const missingSettings = missingWhatsBoxSettings(channels, 'WHATSBOX_INVITATION_TEMPLATE');
+  if (missingSettings.length) return res.status(503).json({ ok: false, message: `WhatsBox is not configured. Ask the administrator to configure: ${missingSettings.join(', ')}.` });
   if (await eventHasPendingJobs(event.id)) return res.status(409).json({ ok: false, message: 'Invitations are already queued or being sent for this event.' });
 
   const resendAll = req.body.scope === 'all';
@@ -384,9 +392,13 @@ exports.sendThankYou = async (req, res) => {
   const channels = channelChoice === 'BOTH' ? ['SMS', 'WHATSAPP'] : ['SMS', 'WHATSAPP'].includes(channelChoice) ? [channelChoice] : null;
   const message = sanitizeText(req.body.message, { multiline: true });
   if (!channels) return res.status(422).json({ ok: false, message: 'Choose SMS, WhatsApp or Both.' });
-  if (!message || message.length > 1000) {
+  const whatsBoxThankYou = channels.includes('WHATSAPP') && (process.env.WHATSAPP_PROVIDER || 'reawap').toLowerCase() === 'whatsbox';
+  const needsMessage = channels.includes('SMS') || !whatsBoxThankYou;
+  if (needsMessage && (!message || message.length > 1000)) {
     return res.status(422).json({ ok: false, message: 'Enter a thank-you message between 1 and 1000 characters.' });
   }
+  const missingSettings = missingWhatsBoxSettings(channels, 'WHATSBOX_THANK_YOU_TEMPLATE');
+  if (missingSettings.length) return res.status(503).json({ ok: false, message: `WhatsBox is not configured. Ask the administrator to configure: ${missingSettings.join(', ')}.` });
   if (await eventHasPendingJobs(event.id)) return res.status(409).json({ ok: false, message: 'Messages are already queued or being sent for this event.' });
 
   const [user, attendeeCount] = await Promise.all([
@@ -412,7 +424,8 @@ exports.sendThankYou = async (req, res) => {
     guest,
     channel,
     kind: 'THANK_YOU',
-    message: message.replace(/\{\{name\}\}/gi, guest.guestName).replace(/\{\{event\}\}/gi, event.eventName),
+    message: whatsBoxThankYou && channel === 'WHATSAPP' ? null :
+      message.replace(/\{\{name\}\}/gi, guest.guestName).replace(/\{\{event\}\}/gi, event.eventName),
   })));
   try {
     await enqueueBatch(event, jobs);

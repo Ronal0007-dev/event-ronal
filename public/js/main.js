@@ -1427,6 +1427,19 @@
     /* ---- thank attendees ---- */
     const thankYouForm = $('#thankYouForm');
     const thankYouModalEl = $('#thankYouModal');
+    if (thankYouForm.dataset.whatsbox === 'true') {
+      const updateThankYouChannels = () => {
+        const channel = thankYouForm.elements.channel.value;
+        const usesWhatsApp = channel !== 'SMS';
+        const usesSms = channel !== 'WHATSAPP';
+        $('#thankYouWhatsBoxNotice').classList.toggle('d-none', !usesWhatsApp);
+        $('#thankYouCustomMessage').classList.toggle('d-none', !usesSms);
+        $('#thankYouMessage').disabled = !usesSms;
+        $('#thankYouMessage').required = usesSms;
+      };
+      thankYouForm.addEventListener('change', updateThankYouChannels);
+      updateThankYouChannels();
+    }
     thankYouModalEl.addEventListener('show.bs.modal', async () => {
       showError($('#thankYouError'), '');
       try {
@@ -1963,24 +1976,24 @@
       revealItems.forEach((item) => revealObserver.observe(item));
     }
 
+    const menus = $$('.nav-more, .mobile-nav, .whatsapp-contact');
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest('.nav-dropdown a, .whatsapp-contact-panel a');
+      menus.forEach((menu) => {
+        if (!menu.contains(event.target) || (link && menu.contains(link))) menu.open = false;
+      });
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      menus.forEach((menu) => {
+        if (menu.open) {
+          menu.open = false;
+          $('summary', menu).focus();
+        }
+      });
+    });
     const nav = $('#siteNav');
     if (nav) {
-      const menus = $$('.nav-more, .mobile-nav');
-      document.addEventListener('click', (event) => {
-        const link = event.target.closest('.nav-dropdown a');
-        menus.forEach((menu) => {
-          if (!menu.contains(event.target) || (link && menu.contains(link))) menu.open = false;
-        });
-      });
-      document.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape') return;
-        menus.forEach((menu) => {
-          if (menu.open) {
-            menu.open = false;
-            $('summary', menu).focus();
-          }
-        });
-      });
       const onScroll = () => nav.classList.toggle('scrolled', window.scrollY > 8);
       onScroll();
       window.addEventListener('scroll', onScroll, { passive: true });

@@ -19,6 +19,18 @@ test('all layout modes include the shared theme script and toggle', () => {
   }
 });
 
+test('all layout modes show a WhatsApp support popup linking to DigiFy', () => {
+  for (const layoutMode of ['landing', 'app', 'bare']) {
+    const html = pug.renderFile(path.join(__dirname, '..', 'views', 'layout.pug'), {
+      layoutMode, title: 'Test', adminAuthenticated: false, currentUserId: null, authMode: '',
+    });
+    assert.match(html, /<details class="whatsapp-contact">/);
+    assert.match(html, /aria-label="WhatsApp support"/);
+    assert.match(html, /Hello there! WhatsApp us here for any questions\./);
+    assert.match(html, /href="https:\/\/wa\.me\/255772106878" target="_blank" rel="noopener noreferrer"/);
+  }
+});
+
 test('landing theme restores and saves the selected theme', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'landing-theme.js'), 'utf8');
   const classes = new Set();

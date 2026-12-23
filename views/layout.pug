@@ -52,6 +52,15 @@ html(lang='en')
     main
       block content
 
+    details.whatsapp-contact
+      summary(aria-label='WhatsApp support' title='WhatsApp support')
+        i.bi.bi-whatsapp(aria-hidden='true')
+      .whatsapp-contact-panel
+        p Hello there! WhatsApp us here for any questions.
+        a(href='https://wa.me/255772106878' target='_blank' rel='noopener noreferrer')
+          i.bi.bi-whatsapp(aria-hidden='true')
+          |  Chat on WhatsApp
+
     .landing-floating-controls(aria-label='Page controls')
       button#landingThemeToggle.theme-toggle(type='button' aria-label='Dark theme' aria-pressed='false' title='Switch to dark theme' hidden)
         i.bi.bi-moon-stars-fill(aria-hidden='true')

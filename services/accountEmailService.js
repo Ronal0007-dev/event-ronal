@@ -6,6 +6,7 @@ const {
 const {
   appUrl
 } = require('./cardGeneratorService');
+const { brandedEmail } = require('./emailBranding');
 
 async function sendAccountEmail(to, subject, text) {
   const config = getSmtpConfig();
@@ -18,7 +19,7 @@ async function sendAccountEmail(to, subject, text) {
       from: config.from,
       to,
       subject,
-      text
+      ...brandedEmail({ text })
     });
     if (!result.accepted?.length) throw Object.assign(new Error('Email provider did not accept the recipient.'), {
       code: 'RECIPIENT_REJECTED'

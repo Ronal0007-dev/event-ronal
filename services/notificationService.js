@@ -12,6 +12,7 @@
 const { normalizeTzPhone, toE164 } = require('../utils/phone');
 const { formatEventDate, formatEventTime } = require('../utils/format');
 const { appUrl, cardPageUrl, resolveCardUrl } = require('./cardGeneratorService');
+const { sendWhatsBoxTemplate } = require('./whatsBoxService');
 
 const REQUEST_TIMEOUT_MS = 20000;
 const REAWAP_MESSAGES_URL = 'https://reawap.com/api/v1/messages';
@@ -232,25 +233,14 @@ const WHATSAPP_PROVIDERS = {
     return sendReawapMessage({ to, imageUrl: resolvedImageUrl, caption, idempotencyKey });
   },
 
-  // // Twilio WhatsApp (sandbox or approved sender)
-  // twilio: async ({ to, imageUrl, caption }) => {
-  //   const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM } = process.env;
-  //   const r = await httpRequest(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {
-  //     headers: { Authorization: basicAuth(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN) },
-  //     form: { From: `whatsapp:${TWILIO_WHATSAPP_FROM}`, To: `whatsapp:${toE164(to)}`, Body: caption, MediaUrl: imageUrl },
-  //   });
-  //   return { ok: r.ok && !r.data?.error_code, response: r.data };
-  // },
-
-  // UltraMsg
-  ultramsg: async ({ to, imageUrl, caption }) => {
-    const { ULTRAMSG_INSTANCE_ID, ULTRAMSG_TOKEN } = process.env;
-    const r = await httpRequest(`https://api.ultramsg.com/${ULTRAMSG_INSTANCE_ID}/messages/image`, {
-      form: { token: ULTRAMSG_TOKEN, to: toE164(to), image: imageUrl, caption },
+  whatsbox: async ({ to, imageUrl, guestName, templateEnv, templateParameters }) => {
+    if (!imageUrl) return { ok: false, response: { error: 'WhatsBox image URL is missing', retryable: false } };
+    return sendWhatsBoxTemplate({
+      to, name: guestName, imageUrl: await resolveCardUrl(imageUrl),
+      templateEnv, parameters: templateParameters,
     });
-    const sent = r.ok && (r.data?.sent === 'true' || r.data?.sent === true) && !r.data?.error;
-    return { ok: Boolean(sent), response: r.data };
   },
+
 };
 
 /* Text-only WhatsApp messages are separate because thank-you messages do not include card media. */
@@ -268,14 +258,9 @@ const WHATSAPP_TEXT_PROVIDERS = {
 
   reawap: async ({ to, message, idempotencyKey }) => sendReawapMessage({ to, message, idempotencyKey }),
 
-  // twilio: async ({ to, message }) => {
-  //   const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM } = process.env;
-  //   const r = await httpRequest(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {
-  //     headers: { Authorization: basicAuth(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN) },
-  //     form: { From: `whatsapp:${TWILIO_WHATSAPP_FROM}`, To: `whatsapp:${toE164(to)}`, Body: message },
-  //   });
-  //   return { ok: r.ok && !r.data?.error_code, response: r.data };
-  // },
+  whatsbox: async ({ to }) => sendWhatsBoxTemplate({
+    to, templateEnv: 'WHATSBOX_THANK_YOU_TEMPLATE', parameters: [],
+  }),
 
   ultramsg: async ({ to, message }) => {
     const { ULTRAMSG_INSTANCE_ID, ULTRAMSG_TOKEN } = process.env;
@@ -332,6 +317,9 @@ async function send(channel, guest, event, { idempotencyKey } = {}) {
   if (!provider) {
     return { ok: false, provider: name, response: { error: `Unknown ${channel} provider "${name}"` } };
   }
+  if (channel === 'WHATSAPP' && name === 'whatsbox' && !guest.generatedCardUrl) {
+    return { ok: false, provider: name, response: { error: 'WhatsBox image URL is missing', retryable: false } };
+  }
 
   const messages = buildMessages(guest, event);
   try {
@@ -341,12 +329,19 @@ async function send(channel, guest, event, { idempotencyKey } = {}) {
         : await provider({
       to: guest.phoneNumber,
       imageUrl:
-        ['cloudapi', 'reawap'].includes(name) && guest.generatedCardUrl?.startsWith('s3://')
+        ['cloudapi', 'reawap', 'whatsbox'].includes(name) && guest.generatedCardUrl?.startsWith('s3://')
           ? guest.generatedCardUrl
           : `${appUrl()}${guest.generatedCardUrl}`,
       caption: messages.whatsapp,
       guestName: guest.guestName,
       mapsLink: event.mapsLink,
+      templateEnv: 'WHATSBOX_INVITATION_TEMPLATE',
+      templateParameters: [
+        guest.guestName, event.eventName,
+        `${formatEventDate(event.eventDate)}, ${formatEventTime(event.eventDate)}`,
+        [event.venue, event.mapsLink].filter(Boolean).join(' - '),
+        `${guest.cardType} (${guest.cardType === 'Double' ? 2 : 1})`,
+      ],
       idempotencyKey,
         });
     return { ok: Boolean(result.ok), provider: name, response: result.response };
@@ -398,7 +393,11 @@ async function sendTicket(guest, event, booking, { idempotencyKey } = {}) {
     const imageUrl = guest.generatedCardUrl.startsWith('s3://')
       ? await resolveCardUrl(guest.generatedCardUrl)
       : `${appUrl()}${guest.generatedCardUrl}`;
-    const result = await provider({ to: booking.whatsappNumber, imageUrl, caption, idempotencyKey });
+    const result = await provider({
+      to: booking.whatsappNumber, imageUrl, caption, idempotencyKey,
+      guestName: guest.guestName, templateEnv: 'WHATSBOX_TICKET_TEMPLATE',
+      templateParameters: [guest.guestName, event.eventName, link],
+    });
     return { ok: Boolean(result.ok), provider: name, response: result.response };
   } catch (error) {
     return { ok: false, provider: name, response: { error: error.name === 'TimeoutError' ? 'Request timed out' : error.message } };

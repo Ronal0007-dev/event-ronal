@@ -83,16 +83,63 @@ test('verified payment queues one ticket message, including on repeated webhooks
   assert.equal(booking.guest.whatsappStatus, 'PENDING');
 });
 
-for (const accepted of [true, false]) {
-  test(`ticket queue ${accepted ? 'sends the image and link to WhatsApp' : 'refunds credit when the provider rejects delivery'}`, async (t) => {
-    const keys = ['WHATSAPP_PROVIDER', 'REAWAP_API_KEY', 'APP_URL', 'MESSAGE_LANG'];
+for (const credits of [1, 0]) {
+  test(`complimentary issuance ${credits ? 'queues one WhatsApp message even on retry' : 'keeps the ticket available when credits are unavailable'}`, async (t) => {
+    const event = { id: 8, userId: 5, category: 'music-concert', eventName: 'Concert' };
+    const tier = { id: 2, name: 'VIP', capacity: 5, soldCount: 0, reservedCount: 0,
+      async increment(field) { this[field] += 1; } };
+    const owner = { whatsappCredits: credits, async decrement() { this.whatsappCredits -= 1; } };
+    const jobs = [];
+    const logs = [];
+    let booking;
+    t.mock.method(TicketTier, 'findOne', async () => tier);
+    t.mock.method(Booking, 'findAll', async () => []);
+    t.mock.method(Booking, 'findOne', async () => booking || null);
+    t.mock.method(Booking, 'create', async (values) => {
+      booking = { ...values, id: 1, event, ticketTier: tier, async update(changes) { Object.assign(this, changes); } };
+      return booking;
+    });
+    t.mock.method(Booking, 'findByPk', async () => booking);
+    t.mock.method(Guest, 'create', async (values) => {
+      const guest = { ...values, id: 3, whatsappStatus: 'NOT_SENT', generatedCardUrl: '/generated-tickets/ticket-8-1-0-v6.jpg',
+        async update(changes) { Object.assign(this, changes); } };
+      booking.guest = guest;
+      return guest;
+    });
+    t.mock.method(User, 'findByPk', async () => owner);
+    t.mock.method(DeliveryLog, 'create', async (values) => { logs.push(values); return { id: 9 }; });
+    t.mock.method(MessageJob, 'create', async (values) => { jobs.push(values); });
+    t.mock.method(sequelize, 'transaction', async (callback) => callback({ LOCK: { UPDATE: 'UPDATE' } }));
+    const response = () => ({ status(code) { this.code = code; return this; }, json(value) { this.body = value; return this; } });
+    const req = { event, session: { userId: 5 }, body: { name: 'Guest', phone: '0712345678', tierId: '2', idempotencyKey: 'a'.repeat(32) } };
+    const first = response();
+    await bookingController.issueComplimentaryTicket(req, first);
+    const retry = response();
+    await bookingController.issueComplimentaryTicket(req, retry);
+    assert.equal(first.code, 201);
+    assert.equal(retry.code, 200);
+    assert.equal(booking.whatsappNumber, '255712345678');
+    assert.equal(tier.soldCount, 1);
+    assert.equal(jobs.length, credits);
+    assert.equal(logs.length, 1);
+    assert.equal(booking.guest.whatsappStatus, credits ? 'PENDING' : 'FAILED');
+    assert.match(first.body.message, credits ? /queued/ : /failed/);
+    assert.equal(first.body.ticketUrl, `/c/${booking.guest.qrToken}`);
+  });
+}
+
+for (const [provider, accepted] of [['reawap', true], ['reawap', false], ['whatsbox', true], ['whatsbox', false]]) {
+  test(`ticket queue with ${provider} ${accepted ? 'sends the image and link to WhatsApp' : 'refunds credit when the provider rejects delivery'}`, async (t) => {
+    const keys = ['WHATSAPP_PROVIDER', 'REAWAP_API_KEY', 'WHATSBOX_API_KEY', 'WHATSBOX_CHANNEL_ID', 'WHATSBOX_TICKET_TEMPLATE', 'APP_URL', 'MESSAGE_LANG'];
     const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
     t.after(() => keys.forEach((key) => {
       if (previous[key] === undefined) delete process.env[key];
       else process.env[key] = previous[key];
     }));
     Object.assign(process.env, {
-      WHATSAPP_PROVIDER: 'reawap', REAWAP_API_KEY: 'test-key', APP_URL: 'https://tickets.example', MESSAGE_LANG: 'en',
+      WHATSAPP_PROVIDER: provider, REAWAP_API_KEY: 'test-key', WHATSBOX_API_KEY: 'test-key',
+      WHATSBOX_CHANNEL_ID: 'test-channel', WHATSBOX_TICKET_TEMPLATE: 'ticket_test',
+      APP_URL: 'https://tickets.example', MESSAGE_LANG: 'en',
     });
     const event = { id: 8, userId: 5, eventName: 'Concert' };
     const guest = {
@@ -134,10 +181,19 @@ for (const accepted of [true, false]) {
     await drainQueue();
     const payload = JSON.parse(request.body);
     assert.equal(payload.to, '+255755555555');
-    assert.equal(payload.type, 'image');
-    assert.equal(payload.mediaUrl, 'https://tickets.example/generated-tickets/ticket-8-1-0-v6.jpg');
-    assert.match(payload.text, /https:\/\/tickets\.example\/c\/a{48}/);
-    assert.equal(request.headers['Idempotency-Key'], 'event-invite-7');
+    if (provider === 'reawap') {
+      assert.equal(payload.type, 'image');
+      assert.equal(payload.mediaUrl, 'https://tickets.example/generated-tickets/ticket-8-1-0-v6.jpg');
+      assert.match(payload.text, /https:\/\/tickets\.example\/c\/a{48}/);
+      assert.equal(request.headers['Idempotency-Key'], 'event-invite-7');
+    } else {
+      assert.equal(payload.template_name, 'ticket_test');
+      assert.equal(payload.channel_id, 'test-channel');
+      assert.deepEqual(payload.components, [
+        { type: 'HEADER', parameters: [{ type: 'image', image: { link: 'https://tickets.example/generated-tickets/ticket-8-1-0-v6.jpg' } }] },
+        { type: 'BODY', parameters: ['Guest', 'Concert', `https://tickets.example/c/${'a'.repeat(48)}`].map((text) => ({ type: 'text', text })) },
+      ]);
+    }
     assert.equal(job.status, accepted ? 'COMPLETED' : 'FAILED');
     assert.equal(guest.whatsappStatus, accepted ? 'SENT' : 'FAILED');
     assert.equal(deliveryStatus, accepted ? 'SENT' : 'FAILED');

@@ -3,6 +3,7 @@ const {
   getSmtpConfig,
   createSmtpTransport
 } = require('./passwordResetEmailService');
+const { brandedEmail, escapeHtml } = require('./emailBranding');
 
 const SUBJECTS = {
   'getting-started': 'Getting started',
@@ -10,16 +11,6 @@ const SUBJECTS = {
   'check-in': 'Guest check-in',
   other: 'Other',
 };
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[char]);
-}
 
 async function sendContactEmail({
   name,
@@ -44,8 +35,10 @@ async function sendContactEmail({
     to: recipient,
     replyTo: email,
     subject: `Website contact: ${safeSubject}`,
-    text: `Name: ${name}\nEmail: ${email}\nTopic: ${safeSubject}\n\n${message}`,
-    html: `<h2>Website contact message</h2><p><strong>Name:</strong> ${safeName}</p><p><strong>Email:</strong> ${safeEmail}</p><p><strong>Topic:</strong> ${escapeHtml(safeSubject)}</p><p>${safeMessage}</p>`,
+    ...brandedEmail({
+      text: `Name: ${name}\nEmail: ${email}\nTopic: ${safeSubject}\n\n${message}`,
+      html: `<h2>Website contact message</h2><p><strong>Name:</strong> ${safeName}</p><p><strong>Email:</strong> ${safeEmail}</p><p><strong>Topic:</strong> ${escapeHtml(safeSubject)}</p><p>${safeMessage}</p>`,
+    }),
   });
 }
 

@@ -8,11 +8,38 @@ For Beem, set `SMS_PROVIDER=beem`, `BEEM_API_KEY`, `BEEM_SECRET_KEY`, and an act
 
 WhatsApp uses Reawap when `WHATSAPP_PROVIDER=reawap` (the default). Link a WhatsApp number in Reawap, create an API key for that number, then configure `REAWAP_API_KEY` on the application server. Invitation messages send the generated card as an image with its caption; thank-you messages use text. The adapter uses `POST https://reawap.com/api/v1/messages`, Bearer authentication, and a stable queue-job `Idempotency-Key` to prevent duplicate sends on retries. Card image URLs must be publicly reachable over HTTPS by Reawap.
 
+### WhatsBox
+
+To switch to [WhatsBox](https://www.whatsbox.io/), connect a WhatsApp Business channel, create a workspace API key, and create and sync the following Meta-approved templates. Obtain the channel ID from WhatsBox. Configure these server environment variables before restarting workers:
+
+- `WHATSAPP_PROVIDER=whatsbox`
+- `WHATSBOX_API_KEY` and `WHATSBOX_CHANNEL_ID`
+- `WHATSBOX_INVITATION_TEMPLATE`, `WHATSBOX_TICKET_TEMPLATE`, and `WHATSBOX_THANK_YOU_TEMPLATE`: exact active template names.
+- `APP_URL`: the public HTTPS application URL. Image URLs, including signed object-storage URLs, must be reachable by Meta.
+
+Each template must use positional body variables in the following order; the invitation and ticket templates also require an image header. Example body text (submit the desired language and wording for approval):
+
+| Template | Example body | Variables |
+| --- | --- | --- |
+| Invitation | Hello {{1}}, you are invited to {{2}}. Date and time: {{3}}. Venue: {{4}}. Card: {{5}}. Please present the QR code in the image at entry. | Guest name; event name; date and time; venue and optional map URL; card type and number admitted. |
+| Ticket | Hello {{1}}, Your ticket for {{2}} is ready. Download it here: {{3}} Thank you. | Guest name; event name; ticket download link. |
+| Thank-you | From Digify<br>Thank you for choosing Digify, Thank you for your guidance, prayers, and for standing by us—seeing you there made the ceremony complete. | None; no image header or buttons. |
+
+These are template definitions to create and approve in Meta WhatsApp Manager, then sync to WhatsBox; the app does not create or approve them. WhatsBox resolves the language from each synced template. The thank-you message is fixed in the approved template, not supplied by the app. When sending both SMS and WhatsApp, only SMS uses the organiser's editable message.
+
+If a WhatsBox template or credential setting is empty, invitation and thank-you requests report the missing setting before reserving credits or queueing messages. Ticket purchases are still confirmed if ticket messaging is unavailable; the ticket remains available via its download link.
+
+WhatsBox's API response confirms that a message is **queued**, not delivered. The existing app records provider acceptance as sent; it does not currently reconcile WhatsBox delivery-status webhooks. WhatsBox's public documentation does not specify idempotency for message sends, so retries after an ambiguous failure or worker crash can send duplicates. Verify your approved templates and delivery with a controlled test before switching production traffic. API reference: [WhatsBox documentation](https://api.whatsbox.io/docs).
+
 Automatic attendance replies have been removed. Existing guest RSVP database fields are retained; gate check-in is unchanged. Disable any Reawap webhook configured for `/webhooks/reawap` in the Reawap dashboard.
 
 Meta WhatsApp Cloud API remains available when `WHATSAPP_PROVIDER=cloudapi`; configure `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_CLOUD_PHONE_ID`, and optionally `WHATSAPP_CLOUD_API_VERSION`. Its free-form messages require the recipient to have messaged the business within 24 hours. Use `log` explicitly for development dry-runs.
 
 Do not put provider credentials in source control or chat. Configure them as environment variables on the application host.
+
+## System emails
+
+Account, password-reset, and website-contact emails include the DigiFy logo and a website and phone footer. A plain-text version includes the same contact details. Deploy the email logo and Material icon PNGs in `public/img/showcase` with the application; they are embedded in each HTML email. The website and phone icons are derived from Google's [Material Icons](https://github.com/google/material-design-icons) (`language` and `call`), recolored and resized under the Apache 2.0 license in `public/img/showcase/material-icons-LICENSE.txt`.
 
 ## Durable sending queue
 

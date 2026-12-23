@@ -176,7 +176,7 @@ block content
         .complimentary-ticket-panel#complimentarySection
           span.section-kicker Guest access
           h3 Issue a complimentary ticket
-          p.muted This creates a confirmed ticket without a payment request and records the issuing account.
+          p.muted This creates a confirmed ticket without a payment request and records the issuing account. The ticket is sent to the phone number via WhatsApp using one organiser WhatsApp credit.
           .alert.alert-danger.d-none#compTicketError(role='alert')
           .alert.alert-success.d-none#compTicketNotice(role='status')
           form#complimentaryTicketForm.complimentary-ticket-form(novalidate)
@@ -189,7 +189,7 @@ block content
               span.form-label Attendee name
               input.form-control(type='text' name='name' minlength='2' maxlength='255' required)
             label
-              span.form-label Phone
+              span.form-label Phone (WhatsApp)
               input.form-control(type='tel' name='phone' placeholder='0712 345 678' required)
             label
               span.form-label Email #[span.muted (optional)]
@@ -676,7 +676,7 @@ block content
     .modal.fade#thankYouModal(class=event.bookingToken ? 'd-none' : '' tabindex='-1' aria-hidden='true')
       .modal-dialog.modal-dialog-centered
         .modal-content
-          form#thankYouForm(novalidate)
+          form#thankYouForm(novalidate data-whatsbox=waProvider === 'whatsbox' ? 'true' : 'false')
             .modal-header
               h2.modal-title.h5 Send a thank-you message
               button.btn-close(type='button' data-bs-dismiss='modal' aria-label='Close')
@@ -688,9 +688,16 @@ block content
               .alert.alert-info.small
                 | Only guests who checked in will receive this message. WhatsApp delivery is subject to your provider's opt-in and approved-template rules.
               .alert.alert-danger.d-none#thankYouError
-              label.form-label.d-block.fw-semibold(for='thankYouMessage') Your message
-              textarea#thankYouMessage.form-control(name='message' rows='5' maxlength='1000' required) Thank you for celebrating {{event}} with us. We truly appreciate you being there!
-              .form-text Use {{name}} to address each guest by name and {{event}} to include the event name.
+              if waProvider === 'whatsbox'
+                .alert.alert-secondary.small#thankYouWhatsBoxNotice
+                  strong WhatsApp uses the fixed approved template:
+                  p.mt-2.mb-0 From Digify
+                  p.mb-0 Thank you for choosing Digify, Thank you for your guidance, prayers, and for standing by us—seeing you there made the ceremony complete.
+                  p.mt-2.mb-0 Ensure the active WhatsBox template matches this message.
+              #thankYouCustomMessage(class=waProvider === 'whatsbox' ? 'd-none' : '')
+                label.form-label.d-block.fw-semibold(for='thankYouMessage')= waProvider === 'whatsbox' ? 'Your SMS message' : 'Your message'
+                textarea#thankYouMessage.form-control(name='message' rows='5' maxlength='1000' required=waProvider !== 'whatsbox' disabled=waProvider === 'whatsbox') Thank you for celebrating {{event}} with us. We truly appreciate you being there!
+                .form-text Use {{name}} to address each guest by name and {{event}} to include the event name.
               label.form-label.d-block.fw-semibold.mt-4 How should it be sent?
               .delivery-options.mb-3
                 input#thankYouSms.btn-check(type='radio' name='channel' value='SMS')

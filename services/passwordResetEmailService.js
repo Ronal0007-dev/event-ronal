@@ -1,6 +1,7 @@
 'use strict';
 const nodemailer = require('nodemailer');
 const { appUrl } = require('./cardGeneratorService');
+const { brandedEmail, escapeHtml } = require('./emailBranding');
 
 function getSmtpConfig() {
   const host = String(process.env.SMTP_HOST || '').trim();
@@ -10,10 +11,6 @@ function getSmtpConfig() {
   const pass = String(process.env.SMTP_PASS || '');
   if (!host || !from || !Number.isInteger(port) || port < 1 || port > 65535 || Boolean(user) !== Boolean(pass)) return null;
   return { host, port, from, user, pass, secure: process.env.SMTP_SECURE === 'true' || port === 465 };
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
 function createSmtpTransport(config) {
@@ -52,8 +49,10 @@ async function sendResetEmail(account, token, { path: resetPath, subject, headin
       from: config.from,
       to: account.email,
       subject,
-      text: `Hello ${account.fullName},\n\nUse the link below to reset your ${heading} password. This link expires in 30 minutes and can only be used once.\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
-      html: `<p>Hello ${name},</p><p>We received a request to reset your ${escapeHtml(heading)} password.</p><p><a href="${resetUrl}">Reset your password</a></p><p>This link expires in 30 minutes and can only be used once. If you did not request this, you can ignore this email.</p>`,
+      ...brandedEmail({
+        text: `Hello ${account.fullName},\n\nUse the link below to reset your ${heading} password. This link expires in 30 minutes and can only be used once.\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+        html: `<p>Hello ${name},</p><p>We received a request to reset your ${escapeHtml(heading)} password.</p><p><a href="${escapeHtml(resetUrl)}" style="color:#2e688c;">Reset your password</a></p><p>This link expires in 30 minutes and can only be used once. If you did not request this, you can ignore this email.</p>`,
+      }),
     });
   } finally {
     transporter.close();

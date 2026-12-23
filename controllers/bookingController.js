@@ -427,6 +427,7 @@ exports.issueComplimentaryTicket = async (req, res) => {
           tierName: tier.name,
           customerName: name,
           phoneNumber: phone,
+          whatsappNumber: phone,
           email: email || null,
           amount: 0,
           currency: 'TZS',
@@ -440,7 +441,8 @@ exports.issueComplimentaryTicket = async (req, res) => {
           paidAt: null,
         }, { transaction });
         await tier.increment('soldCount', { transaction });
-        await createTicketGuest(created, req.event, transaction);
+        const guest = await createTicketGuest(created, req.event, transaction);
+        await enqueueTicketMessage({ event: req.event, guest, transaction });
         return created;
       });
     } catch (error) {
@@ -453,7 +455,7 @@ exports.issueComplimentaryTicket = async (req, res) => {
   }
 
   try {
-    await generateBookingTicket(booking.id, req.event.id);
+    if (!await generateBookingTicket(booking.id, req.event.id)) throw new Error('The confirmed complimentary ticket could not be generated.');
   } catch (error) {
     console.error(`[tickets] complimentary booking ${booking.reference} ticket generation failed:`, error.message);
     return res.status(503).json({
@@ -468,7 +470,14 @@ exports.issueComplimentaryTicket = async (req, res) => {
     ok: true,
     reference: booking.reference,
     ticketUrl: `/c/${booking.guest.qrToken}`,
-    message: 'Complimentary ticket issued.',
+    whatsappStatus: booking.guest.whatsappStatus,
+    message: booking.guest.whatsappStatus === 'PENDING'
+      ? 'Complimentary ticket issued. WhatsApp delivery is queued.'
+      : booking.guest.whatsappStatus === 'FAILED'
+        ? 'Complimentary ticket issued, but WhatsApp delivery failed. Check the organiser’s WhatsApp credits and delivery logs.'
+        : booking.guest.whatsappStatus === 'SENT'
+          ? 'Complimentary ticket issued. WhatsApp accepted the message; delivery is not guaranteed.'
+          : 'Complimentary ticket issued. No WhatsApp message was queued for this ticket.',
   });
 };
 
